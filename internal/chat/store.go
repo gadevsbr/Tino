@@ -21,9 +21,10 @@ type Conversation struct {
 }
 
 type Message struct {
-	ID, ChatJID, SenderJID, Text string
-	Timestamp                    time.Time
-	FromMe                       bool
+	ID, ChatJID, SenderJID, Text             string
+	MediaType, MimeType, FileName, MediaPath string
+	Timestamp                                time.Time
+	FromMe                                   bool
 }
 
 func Open(path string) (*Store, error) {
@@ -36,7 +37,9 @@ func Open(path string) (*Store, error) {
 	s := &Store{db: db}
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS chat_messages (
 		id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, sender_jid TEXT NOT NULL,
-		body TEXT NOT NULL, timestamp INTEGER NOT NULL, from_me INTEGER NOT NULL);
+		body TEXT NOT NULL, timestamp INTEGER NOT NULL, from_me INTEGER NOT NULL,
+		media_type TEXT NOT NULL DEFAULT '', mime_type TEXT NOT NULL DEFAULT '',
+		file_name TEXT NOT NULL DEFAULT '', media_path TEXT NOT NULL DEFAULT '');
 		CREATE INDEX IF NOT EXISTS idx_chat_messages_chat_time ON chat_messages(chat_jid, timestamp);
 		CREATE TABLE IF NOT EXISTS chats (
 		jid TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', last_message TEXT NOT NULL DEFAULT '',
@@ -44,6 +47,14 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("criar histórico local: %w", err)
+	}
+	for _, migration := range []string{
+		`ALTER TABLE chat_messages ADD COLUMN media_type TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE chat_messages ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE chat_messages ADD COLUMN file_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE chat_messages ADD COLUMN media_path TEXT NOT NULL DEFAULT ''`,
+	} {
+		_, _ = db.Exec(migration)
 	}
 	return s, nil
 }
@@ -54,9 +65,16 @@ func (s *Store) SaveEvent(ctx context.Context, evt *events.Message, unread bool)
 	if evt == nil || evt.Info.ID == "" {
 		return nil
 	}
+	if !IsPrivateChat(evt.Info.Chat.String()) {
+		return nil
+	}
 	text := ExtractText(evt)
+	mediaType, mimeType, fileName := MediaMetadata(evt)
+	if text == "" && mediaType == "" {
+		return nil
+	}
 	if text == "" {
-		text = "[mídia ou mensagem não textual]"
+		text = mediaLabel(mediaType, fileName)
 	}
 	name := strings.TrimSpace(evt.Info.PushName)
 	if name == "" {
@@ -67,7 +85,7 @@ func (s *Store) SaveEvent(ctx context.Context, evt *events.Message, unread bool)
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO chat_messages(id,chat_jid,sender_jid,body,timestamp,from_me) VALUES(?,?,?,?,?,?)`, string(evt.Info.ID), evt.Info.Chat.String(), evt.Info.Sender.String(), text, evt.Info.Timestamp.Unix(), evt.Info.IsFromMe)
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO chat_messages(id,chat_jid,sender_jid,body,timestamp,from_me,media_type,mime_type,file_name) VALUES(?,?,?,?,?,?,?,?,?)`, string(evt.Info.ID), evt.Info.Chat.String(), evt.Info.Sender.String(), text, evt.Info.Timestamp.Unix(), evt.Info.IsFromMe, mediaType, mimeType, fileName)
 	if err != nil {
 		return err
 	}
@@ -88,7 +106,7 @@ func (s *Store) SaveEvent(ctx context.Context, evt *events.Message, unread bool)
 
 func (s *Store) Conversations(ctx context.Context, search string) ([]Conversation, error) {
 	pattern := "%" + strings.ToLower(strings.TrimSpace(search)) + "%"
-	rows, err := s.db.QueryContext(ctx, `SELECT jid,name,last_message,last_at,unread FROM chats WHERE lower(name) LIKE ? OR lower(jid) LIKE ? OR lower(last_message) LIKE ? ORDER BY last_at DESC`, pattern, pattern, pattern)
+	rows, err := s.db.QueryContext(ctx, `SELECT jid,name,last_message,last_at,unread FROM chats WHERE (jid LIKE '%@s.whatsapp.net' OR jid LIKE '%@lid') AND (lower(name) LIKE ? OR lower(jid) LIKE ? OR lower(last_message) LIKE ?) ORDER BY last_at DESC`, pattern, pattern, pattern)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +125,7 @@ func (s *Store) Conversations(ctx context.Context, search string) ([]Conversatio
 }
 
 func (s *Store) Messages(ctx context.Context, jid string, limit int) ([]Message, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,chat_jid,sender_jid,body,timestamp,from_me FROM (SELECT id,chat_jid,sender_jid,body,timestamp,from_me FROM chat_messages WHERE chat_jid=? ORDER BY timestamp DESC LIMIT ?) ORDER BY timestamp`, jid, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,chat_jid,sender_jid,body,timestamp,from_me,media_type,mime_type,file_name,media_path FROM (SELECT id,chat_jid,sender_jid,body,timestamp,from_me,media_type,mime_type,file_name,media_path FROM chat_messages WHERE chat_jid=? ORDER BY timestamp DESC LIMIT ?) ORDER BY timestamp`, jid, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +134,7 @@ func (s *Store) Messages(ctx context.Context, jid string, limit int) ([]Message,
 	for rows.Next() {
 		var m Message
 		var ts int64
-		if err := rows.Scan(&m.ID, &m.ChatJID, &m.SenderJID, &m.Text, &ts, &m.FromMe); err != nil {
+		if err := rows.Scan(&m.ID, &m.ChatJID, &m.SenderJID, &m.Text, &ts, &m.FromMe, &m.MediaType, &m.MimeType, &m.FileName, &m.MediaPath); err != nil {
 			return nil, err
 		}
 		m.Timestamp = time.Unix(ts, 0)
@@ -128,6 +146,17 @@ func (s *Store) Messages(ctx context.Context, jid string, limit int) ([]Message,
 func (s *Store) MarkRead(ctx context.Context, jid string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE chats SET unread=0 WHERE jid=?`, jid)
 	return err
+}
+
+func (s *Store) SaveMediaPath(ctx context.Context, id, path string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE chat_messages SET media_path=? WHERE id=?`, path, id)
+	return err
+}
+
+func (s *Store) MediaPath(ctx context.Context, id string) (string, error) {
+	var path string
+	err := s.db.QueryRowContext(ctx, `SELECT media_path FROM chat_messages WHERE id=?`, id).Scan(&path)
+	return path, err
 }
 
 // MarkUnread keeps a conversation visible in the human-attendance queue.
@@ -145,6 +174,11 @@ func (s *Store) UpdateName(ctx context.Context, jid, name string) error {
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE chats SET name=? WHERE jid=?`, name, jid)
 	return err
+}
+
+func IsPrivateChat(jid string) bool {
+	jid = strings.ToLower(strings.TrimSpace(jid))
+	return strings.HasSuffix(jid, "@s.whatsapp.net") || strings.HasSuffix(jid, "@lid")
 }
 
 func ExtractText(evt *events.Message) string {
@@ -166,5 +200,59 @@ func ExtractText(evt *events.Message) string {
 	if v := evt.Message.GetDocumentMessage().GetCaption(); v != "" {
 		return strings.TrimSpace(v)
 	}
+	if v := evt.Message.GetButtonsResponseMessage().GetSelectedDisplayText(); v != "" {
+		return strings.TrimSpace(v)
+	}
+	if v := evt.Message.GetTemplateButtonReplyMessage().GetSelectedDisplayText(); v != "" {
+		return strings.TrimSpace(v)
+	}
+	if v := evt.Message.GetListResponseMessage().GetSingleSelectReply().GetSelectedRowID(); v != "" {
+		return strings.TrimSpace(v)
+	}
+	if v := evt.Message.GetProductMessage().GetProduct().GetTitle(); v != "" {
+		return strings.TrimSpace(v)
+	}
 	return ""
+}
+
+func MediaMetadata(evt *events.Message) (kind, mime, name string) {
+	if evt == nil || evt.Message == nil {
+		return "", "", ""
+	}
+	if m := evt.Message.GetImageMessage(); m != nil {
+		return "image", m.GetMimetype(), "imagem"
+	}
+	if m := evt.Message.GetVideoMessage(); m != nil {
+		return "video", m.GetMimetype(), "video"
+	}
+	if m := evt.Message.GetAudioMessage(); m != nil {
+		return "audio", m.GetMimetype(), "audio"
+	}
+	if m := evt.Message.GetDocumentMessage(); m != nil {
+		return "document", m.GetMimetype(), m.GetFileName()
+	}
+	if m := evt.Message.GetStickerMessage(); m != nil {
+		return "sticker", m.GetMimetype(), "figurinha"
+	}
+	return "", "", ""
+}
+
+func mediaLabel(kind, name string) string {
+	switch kind {
+	case "image":
+		return "📷 Imagem"
+	case "video":
+		return "🎥 Vídeo"
+	case "audio":
+		return "🎤 Áudio"
+	case "sticker":
+		return "Figurinha"
+	case "document":
+		if strings.TrimSpace(name) != "" {
+			return "📎 " + name
+		}
+		return "📎 Documento"
+	default:
+		return "[mensagem não textual]"
+	}
 }

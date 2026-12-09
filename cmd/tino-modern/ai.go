@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
+
+	"github.com/gadevsbr/tino/internal/assistente/guestai"
 	"github.com/gadevsbr/tino/internal/flow"
 	"strings"
 )
@@ -11,6 +14,9 @@ type AIStatusDTO struct {
 	Endpoint        string `json:"endpoint"`
 	Ready           bool   `json:"ready"`
 	Model           string `json:"model"`
+	GroqEnabled     bool   `json:"groqEnabled"`
+	GroqKeySet      bool   `json:"groqKeySet"`
+	GroqModel       string `json:"groqModel"`
 }
 
 func (a *App) GetAIStatus() (AIStatusDTO, error) {
@@ -19,11 +25,30 @@ func (a *App) GetAIStatus() (AIStatusDTO, error) {
 		return AIStatusDTO{}, err
 	}
 	token, _ := a.capabilities.AIToken()
-	return AIStatusDTO{Endpoint: cfg.Endpoint, Ready: cfg.Endpoint != "" && token != "", Model: "Llama 3.3 70B (atendimento) / 3.1 8B (sugestões)", CommercialCalls: flow.CommercialAICalls.Load()}, nil
+	groq, _ := a.groqStore().Public(a.ctx)
+	cloudflareReady := cfg.Endpoint != "" && token != ""
+	return AIStatusDTO{Endpoint: cfg.Endpoint, Ready: cloudflareReady || (groq.Enabled && groq.KeySet), Model: "Cloudflare + Groq com fallback seguro", CommercialCalls: flow.CommercialAICalls.Load(), GroqEnabled: groq.Enabled, GroqKeySet: groq.KeySet, GroqModel: groq.Model}, nil
+}
+
+func (a *App) groqStore() *guestai.Store {
+	return guestai.NewStore(filepath.Join(a.cfg.DataDir, "operations", "guest-ai-config.json"))
+}
+
+func (a *App) ConfigureGroq(enabled bool, model, apiKey string) error {
+	store := a.groqStore()
+	if err := store.Save(a.ctx, guestai.PublicConfig{Enabled: enabled, Model: model, APIKey: apiKey}); err != nil {
+		return err
+	}
+	if enabled {
+		if err := guestai.NewClient(store).Test(a.ctx); err != nil {
+			return fmt.Errorf("teste Groq: %w", err)
+		}
+	}
+	return nil
 }
 
 func (a *App) ConfigureAI(endpoint, token string) error {
-	endpoint = strings.TrimSpace(endpoint)
+	endpoint = flow.NormalizeAIEndpoint(endpoint)
 	if token == "" {
 		previous, err := a.capabilities.GetAIConfig()
 		if err != nil {

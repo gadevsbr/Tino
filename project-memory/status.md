@@ -1,5 +1,26 @@
 # Estado
 
+## Etapa 79 - Groq e Cloudflare cooperativos v0.18.4
+
+- O provedor Groq voltou ao atendimento atual sem substituir a IA Cloudflare. Cloudflare prioriza interpretacao estruturada e Groq assume quando ela falha; Groq prioriza redacao natural e Cloudflare funciona como fallback.
+- Ambos passam pelos validadores locais: nenhuma IA define preco, disponibilidade, termos, pagamento, confirmacao ou aprovacao. Telefone e e-mail sao minimizados antes do Groq.
+- A tela `Central de recursos > Inteligencia Artificial` agora exibe configuracoes separadas para Cloudflare e Groq. A configuracao DPAPI anterior em `data/operations/guest-ai-config.json` foi reutilizada; chave armazenada e Groq ativo foram confirmados sem revelar o segredo.
+- Evidencia: suite Go completa, go vet, testes Node e build Wails `v0.18.4` passaram. SHA-256: `E61CFD3B5ABFFA881A4799F9D9E1167D91B3AD94410359929EE695AF61065604`.
+
+## Etapa 78 - Recuperacao da raiz de dados existente v0.18.3
+
+- Diagnostico: a instalacao recente usava `C:/tino/data`, enquanto a branch nova abriu uma base diferente em `%APPDATA%/Tino/data`; nenhum dado havia sido apagado.
+- O desktop agora detecta a configuracao na pasta pai do executavel e reutiliza uma raiz legada somente quando encontra marcadores reais de dados. Instalacoes novas continuam usando o diretorio persistente do usuario.
+- Backup recuperavel criado em `C:/tino/recovery-backups/data-root-20261206-130735` antes da migracao.
+- Evidencia real: ao abrir `v0.18.3`, `C:/tino/data/operations/hotel.db` migrou de 28 para 33 tabelas e preservou 1 configuracao comercial, 2 atendimentos e 2 pre-reservas. SHA-256: `EA55098F79DB04B56F58CBE821AF6666ECF40C68C1886969374FC706F266E860`.
+
+## Etapa 77 - Confirmacao financeira antes da pre-reserva v0.18.2
+
+- O comprovante e enviado primeiro ao financeiro com valor total, sinal minimo de 50% e comando auditavel `confirmar pagamento CODIGO`.
+- O Bitz somente e acionado depois da confirmacao financeira. Se a automacao falhar, nenhuma mensagem de erro e enviada ao hospede; todos os operadores recebem periodo, contato, quartos, categorias, ocupacao, valores e instrucao para concluir manualmente.
+- Os dados selecionados permanecem persistidos entre o recebimento do comprovante e a confirmacao, e uma confirmacao duplicada e rejeitada.
+- Evidencia: suite Go completa, testes Node do desktop, painel e Workers, build do painel web, runtime Scrapling empacotado em Python 3.14 e build Wails passaram. Build local `v0.18.2`, SHA-256 `94A926B9F0FA56875E6F100DE143DD41A5EBB9015935471898C1AC23462D60E0`.
+
 ## Etapa 53 — Mensagens indisponíveis na UI v0.15.16
 
 - Pedido explícito: exibir falha de carregamento mesmo com sincronização bem-sucedida.
@@ -699,3 +720,10 @@
 - Build Windows `0.18.1` abriu responsivo. SHA-256: `Tino.exe` `F43C04DDBD17D84542E386DA58F514658A2DD113063643ED5DC1BEDE2CF17B54`; CLI `24549257CC642E52E4F4088606D16E168B4A44A7EE8616C0C2214DE66BC83671`.
 - Evidência de release: tag `v0.18.1` aponta para `2c3343b`; executável, CLI e checksum foram publicados com hashes remotos conferidos em `https://github.com/gadevsbr/Tino/releases/tag/v0.18.1`.
 - Limite: a conclusão não foi disparada contra um contato real para não remover um atendimento ativo sem escolha explícita do operador.
+# Etapa 46 — Caixa privada, link OmniBees e encerramento no painel v0.18.13
+
+- A caixa de conversas aceita somente contatos privados (`s.whatsapp.net` e `lid`); grupos, Status, canais/newsletters e mensagens de protocolo sem conteúdo ficam fora da listagem e do cache de mídia.
+- O parser de links OmniBees extrai desconto apenas do sufixo explícito após o URL. Idades codificadas, como `ag=15%3B4`, não são mais interpretadas como `15%` de desconto.
+- O painel web exibe em qualquer etapa a ação **Encerrar e excluir da fila**, com confirmação; o comando `complete` remove o estado comercial local e o próximo snapshot retira o contato do KDS/funil.
+- Verificação: testes de `internal/chat`, `internal/assistente/commands`, `cmd/tino-modern`, painel web e Worker aprovados; painel publicado no projeto Pages `tino-control`; desktop 0.18.13 compilado e aberto.
+- Correção operacional posterior: o Pages novo havia sido publicado sem o Worker correspondente, portanto a API de produção antiga não registrava a ação `complete`. Worker `tino-control-api` publicado após `wrangler deploy --dry-run`, versão `40ec2dd2-d0b3-4ea1-b266-a807180ba86a`.

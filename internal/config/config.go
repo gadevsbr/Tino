@@ -81,11 +81,16 @@ func LoadDesktop(base string) (Config, error) {
 	}
 	if !filepath.IsAbs(cfg.DataDir) {
 		if cfg.DataDir == "data" {
-			root, err := os.UserConfigDir()
-			if err != nil {
-				return Config{}, fmt.Errorf("localizar dados do usuário: %w", err)
+			legacy := filepath.Join(base, "data")
+			if desktopDataExists(legacy) {
+				cfg.DataDir = legacy
+			} else {
+				root, err := os.UserConfigDir()
+				if err != nil {
+					return Config{}, fmt.Errorf("localizar dados do usuário: %w", err)
+				}
+				cfg.DataDir = filepath.Join(root, "Tino", "data")
 			}
-			cfg.DataDir = filepath.Join(root, "Tino", "data")
 		} else {
 			cfg.DataDir = filepath.Join(base, cfg.DataDir)
 		}
@@ -94,4 +99,17 @@ func LoadDesktop(base string) (Config, error) {
 		cfg.Flow.RulesFile = filepath.Join(base, cfg.Flow.RulesFile)
 	}
 	return cfg, nil
+}
+
+func desktopDataExists(path string) bool {
+	for _, marker := range []string{
+		filepath.Join(path, "capabilities.json"),
+		filepath.Join(path, "sessions", "default.db"),
+		filepath.Join(path, "operations", "bitz-config.json"),
+	} {
+		if info, err := os.Stat(marker); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
 }

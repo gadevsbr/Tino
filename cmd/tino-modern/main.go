@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,7 +35,14 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	cfg, err := config.LoadDesktop(filepath.Dir(executable))
+	base := filepath.Dir(executable)
+	if _, err := os.Stat(filepath.Join(base, "config", "config.yaml")); errors.Is(err, os.ErrNotExist) {
+		parent := filepath.Dir(base)
+		if _, parentErr := os.Stat(filepath.Join(parent, "config", "config.yaml")); parentErr == nil {
+			base = parent
+		}
+	}
+	cfg, err := config.LoadDesktop(base)
 	if err != nil {
 		fatal(err)
 	}

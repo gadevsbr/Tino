@@ -21,6 +21,7 @@ import (
 	"github.com/gadevsbr/tino/internal/session"
 	"github.com/skip2/go-qrcode"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"go.mau.fi/whatsmeow"
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -60,8 +61,9 @@ type ConversationDTO struct {
 }
 
 type MessageDTO struct {
-	ID, Text, Timestamp string
-	FromMe              bool
+	ID, Text, Timestamp                         string
+	MediaType, MimeType, FileName, MediaDataURL string
+	FromMe                                      bool
 }
 
 type CSVSummary struct {
@@ -234,7 +236,17 @@ func (a *App) GetMessages(jid string) ([]MessageDTO, error) {
 	}
 	out := make([]MessageDTO, 0, len(items))
 	for _, m := range items {
-		out = append(out, MessageDTO{ID: m.ID, Text: m.Text, Timestamp: m.Timestamp.Format(time.RFC3339), FromMe: m.FromMe})
+		item := MessageDTO{ID: m.ID, Text: m.Text, Timestamp: m.Timestamp.Format(time.RFC3339), FromMe: m.FromMe, MediaType: m.MediaType, MimeType: m.MimeType, FileName: m.FileName}
+		if m.MediaPath != "" {
+			if data, readErr := os.ReadFile(m.MediaPath); readErr == nil && len(data) <= 25<<20 {
+				mimeType := m.MimeType
+				if mimeType == "" {
+					mimeType = http.DetectContentType(data)
+				}
+				item.MediaDataURL = "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)
+			}
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }
@@ -264,6 +276,126 @@ func (a *App) SendMessage(jidRaw, text string) error {
 	}
 	wailsRuntime.EventsEmit(a.ctx, "chats:changed", map[string]string{"jid": jid.String()})
 	return nil
+}
+
+func (a *App) SendAttachment(jidRaw, caption string) error {
+	if err := a.ensureConnected(); err != nil {
+		return err
+	}
+	jid, err := types.ParseJID(jidRaw)
+	if err != nil {
+		return err
+	}
+	if jid.Server == types.GroupServer {
+		return errors.New("o envio de anexos em grupos está bloqueado nesta tela")
+	}
+	path, err := wailsRuntime.OpenFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{Title: "Selecionar imagem ou arquivo"})
+	if err != nil || path == "" {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Size() > 25<<20 {
+		return errors.New("o anexo excede o limite de 25 MB")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	mimeType := http.DetectContentType(data)
+	mediaKind := whatsmeow.MediaDocument
+	if strings.HasPrefix(mimeType, "image/") {
+		mediaKind = whatsmeow.MediaImage
+	}
+	if strings.HasPrefix(mimeType, "video/") {
+		mediaKind = whatsmeow.MediaVideo
+	}
+	if strings.HasPrefix(mimeType, "audio/") {
+		mediaKind = whatsmeow.MediaAudio
+	}
+	uploaded, err := a.mgr.Client.Upload(a.ctx, data, mediaKind)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(path)
+	caption = strings.TrimSpace(caption)
+	msg := &waE2E.Message{}
+	switch mediaKind {
+	case whatsmeow.MediaImage:
+		msg.ImageMessage = &waE2E.ImageMessage{URL: proto.String(uploaded.URL), DirectPath: proto.String(uploaded.DirectPath), MediaKey: uploaded.MediaKey, FileEncSHA256: uploaded.FileEncSHA256, FileSHA256: uploaded.FileSHA256, FileLength: proto.Uint64(uploaded.FileLength), Mimetype: proto.String(mimeType), Caption: proto.String(caption)}
+	case whatsmeow.MediaVideo:
+		msg.VideoMessage = &waE2E.VideoMessage{URL: proto.String(uploaded.URL), DirectPath: proto.String(uploaded.DirectPath), MediaKey: uploaded.MediaKey, FileEncSHA256: uploaded.FileEncSHA256, FileSHA256: uploaded.FileSHA256, FileLength: proto.Uint64(uploaded.FileLength), Mimetype: proto.String(mimeType), Caption: proto.String(caption)}
+	case whatsmeow.MediaAudio:
+		msg.AudioMessage = &waE2E.AudioMessage{URL: proto.String(uploaded.URL), DirectPath: proto.String(uploaded.DirectPath), MediaKey: uploaded.MediaKey, FileEncSHA256: uploaded.FileEncSHA256, FileSHA256: uploaded.FileSHA256, FileLength: proto.Uint64(uploaded.FileLength), Mimetype: proto.String(mimeType)}
+	default:
+		msg.DocumentMessage = &waE2E.DocumentMessage{URL: proto.String(uploaded.URL), DirectPath: proto.String(uploaded.DirectPath), MediaKey: uploaded.MediaKey, FileEncSHA256: uploaded.FileEncSHA256, FileSHA256: uploaded.FileSHA256, FileLength: proto.Uint64(uploaded.FileLength), Mimetype: proto.String(mimeType), FileName: proto.String(name), Title: proto.String(name), Caption: proto.String(caption)}
+	}
+	resp, err := a.mgr.Client.SendMessage(a.ctx, jid, msg)
+	if err != nil {
+		return err
+	}
+	evt := &events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: jid, IsFromMe: true}, ID: resp.ID, Timestamp: time.Now()}, Message: msg}
+	if err = a.chats.SaveEvent(a.ctx, evt, false); err != nil {
+		return err
+	}
+	stored, err := a.persistMedia(string(resp.ID), filepath.Ext(name), data)
+	if err == nil {
+		_ = a.chats.SaveMediaPath(a.ctx, string(resp.ID), stored)
+	}
+	wailsRuntime.EventsEmit(a.ctx, "chats:changed", map[string]string{"jid": jid.String()})
+	return nil
+}
+
+func (a *App) persistMedia(id, ext string, data []byte) (string, error) {
+	if len(data) > 25<<20 {
+		return "", errors.New("mídia excede o limite de 25 MB")
+	}
+	dir := filepath.Join(a.cfg.DataDir, "chat-media")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	clean := strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(id)
+	path := filepath.Join(dir, clean+ext)
+	return path, os.WriteFile(path, data, 0600)
+}
+
+func (a *App) cacheMessageMedia(evt *events.Message) {
+	if evt == nil || evt.Message == nil {
+		return
+	}
+	var media whatsmeow.DownloadableMessage
+	ext := ""
+	switch {
+	case evt.Message.GetImageMessage() != nil:
+		media = evt.Message.GetImageMessage()
+		ext = ".jpg"
+	case evt.Message.GetVideoMessage() != nil:
+		media = evt.Message.GetVideoMessage()
+		ext = ".mp4"
+	case evt.Message.GetAudioMessage() != nil:
+		media = evt.Message.GetAudioMessage()
+		ext = ".ogg"
+	case evt.Message.GetDocumentMessage() != nil:
+		media = evt.Message.GetDocumentMessage()
+		ext = filepath.Ext(evt.Message.GetDocumentMessage().GetFileName())
+	case evt.Message.GetStickerMessage() != nil:
+		media = evt.Message.GetStickerMessage()
+		ext = ".webp"
+	}
+	if media == nil {
+		return
+	}
+	data, err := a.mgr.Client.Download(context.Background(), media)
+	if err != nil {
+		return
+	}
+	path, err := a.persistMedia(string(evt.Info.ID), ext, data)
+	if err == nil {
+		_ = a.chats.SaveMediaPath(context.Background(), string(evt.Info.ID), path)
+		wailsRuntime.EventsEmit(a.ctx, "chats:changed", map[string]string{"jid": evt.Info.Chat.String()})
+	}
 }
 
 func (a *App) ChooseCSV() (CSVSummary, error) {
@@ -507,8 +639,12 @@ func (a *App) emitActivity(title, message, level string) {
 func (a *App) handleEvent(raw any) {
 	switch evt := raw.(type) {
 	case *events.Message:
+		if !chat.IsPrivateChat(evt.Info.Chat.String()) {
+			return
+		}
 		if err := a.chats.SaveEvent(context.Background(), evt, true); err == nil {
 			wailsRuntime.EventsEmit(a.ctx, "chats:changed", map[string]string{"jid": evt.Info.Chat.String()})
+			go a.cacheMessageMedia(evt)
 		}
 	case *events.ChatPresence:
 		wailsRuntime.EventsEmit(a.ctx, "chats:presence", map[string]string{"jid": evt.Chat.String(), "state": string(evt.State), "media": string(evt.Media)})
@@ -546,6 +682,7 @@ func (a *App) importHistory(evt *events.HistorySync) {
 			if err != nil {
 				continue
 			}
+			parsed.UnwrapRaw()
 			if a.chats.SaveEvent(context.Background(), parsed, false) == nil {
 				count++
 			}

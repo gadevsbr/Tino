@@ -21,6 +21,9 @@ func TestParse(t *testing.T) {
 	if c := Parse("https://book.omnibees.com/hotelresults?CheckIn=19092026&CheckOut=20092026&ad=2&ch=0 5%"); c.Kind != Quote || c.Discount != 5 {
 		t.Fatalf("quote=%#v", c)
 	}
+	if c := Parse("https://book.omnibees.com/hotelresults?c=9224&q=17134&NRooms=1&CheckIn=31122026&CheckOut=04012027&ad=2&ch=2&ag=15%3B4&lang=pt-BR"); c.Kind != Quote || c.Discount != 0 {
+		t.Fatalf("idades codificadas viraram desconto: %#v", c)
+	}
 	c := Parse("101 está sujo")
 	if c.Kind != RoomUpdate || c.Room != 101 || c.Status != rooms.Dirty {
 		t.Fatalf("unexpected: %#v", c)

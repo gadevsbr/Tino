@@ -382,10 +382,11 @@ func (s *Service) AwaitingPaymentProof(ctx context.Context, account, contact str
 }
 
 // PendingPreReservation returns the completed selection without consuming it.
-// The transport consumes it only after the proof reaches an operator.
+// It remains available after proof delivery so the Bitz attempt can be gated
+// by an explicit payment confirmation from finance.
 func (s *Service) PendingPreReservation(ctx context.Context, account, contact string) (*PreReservation, error) {
 	st, err := s.load(ctx, account, contact)
-	if err != nil || !st.AwaitingProof || st.Plan == nil || len(st.SelectedRooms) != len(st.Plan.Rooms) {
+	if err != nil || st.Plan == nil || len(st.SelectedRooms) != len(st.Plan.Rooms) {
 		return nil, err
 	}
 	return &PreReservation{CheckIn: st.Plan.CheckIn, CheckOut: st.Plan.CheckOut, Categories: append([]omnibees.Category(nil), st.SelectedRooms...), Rooms: append([]QuoteRoom(nil), st.Plan.Rooms...)}, nil
@@ -403,7 +404,6 @@ func (s *Service) PaymentProofDelivered(ctx context.Context, account, contact st
 	}
 	st.AwaitingProof = false
 	st.Paused = true
-	st.Plan, st.Categories, st.SelectedRooms = nil, nil, nil
 	return s.save(ctx, Input{Account: account, Contact: contact}, st)
 }
 
@@ -474,6 +474,8 @@ func pipelineStage(st state, jobStatus string) string {
 		return "approved"
 	case "awaiting_approval":
 		return "awaiting_approval"
+	case "awaiting_payment_confirmation":
+		return "pre_reservation"
 	case "running", "failed", "manual_review":
 		return "pre_reservation"
 	}
@@ -529,15 +531,9 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	if err != nil {
 		return Reply{}, err
 	}
+	// Test mode is an operator-only simulation. Merely being present in an
+	// allowlist must never turn arbitrary WhatsApp messages into AI traffic.
 	allowed := config.Mode == Public || (config.Mode == Test && in.TestSession)
-	if config.Mode == Test && !in.TestSession {
-		for _, contact := range config.Allowlist {
-			if contact == in.Contact {
-				allowed = true
-				break
-			}
-		}
-	}
 	if !allowed {
 		return Reply{}, nil
 	}
@@ -681,6 +677,15 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		if e != nil {
 			return Reply{}, e
 		}
+		// A natural first request can already contain several explicit fields.
+		// Reuse it for each consecutive quote step and stop at the first field
+		// that was not stated, so the guest is not asked to repeat information.
+		if explicitBudget && !strings.EqualFold(strings.TrimSpace(guestMessage), "orçamento") && !strings.EqualFold(strings.TrimSpace(guestMessage), "orcamento") {
+			q, e = s.prefillQuote(ctx, in.Account, in.Contact, guestMessage, assist, q)
+			if e != nil {
+				return Reply{}, e
+			}
+		}
 		st.QuoteActive = q.Active
 		if q.Handoff {
 			st.Paused = true
@@ -801,6 +806,39 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		r.Text = menu
 	}
 	return finish()
+}
+
+func (s *Service) prefillQuote(ctx context.Context, account, contact, message string, assist AssistantFunc, current QuoteReply) (QuoteReply, error) {
+	if assist == nil || !current.Active {
+		return current, nil
+	}
+	steps := []string{
+		"PUBLIC_QUOTE_CHECKIN",
+		"PUBLIC_QUOTE_CHECKOUT",
+		"PUBLIC_QUOTE_ROOMS",
+		"PUBLIC_QUOTE_ROOM_ADULTS",
+		"PUBLIC_QUOTE_ROOM_CHILDREN",
+		"PUBLIC_QUOTE_ROOM_AGES",
+	}
+	for _, step := range steps {
+		value := NormalizeDialogue(ctx, assist, DialogueRequest{
+			Step:    step,
+			Message: message,
+			Prompt:  "Extraia somente o dado explicitamente informado para " + step + ". A mensagem pode conter outros dados da hospedagem.",
+		})
+		if strings.TrimSpace(value) == strings.TrimSpace(message) || value == "atendente" || value == "sair" {
+			break
+		}
+		next, err := s.runQuote(ctx, account, contact, value)
+		if err != nil {
+			return current, err
+		}
+		current = next
+		if !current.Active {
+			break
+		}
+	}
+	return current, nil
 }
 
 func roomCategorySelectionPrompt(current, total int, categories []omnibees.Category) string {

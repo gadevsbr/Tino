@@ -72,7 +72,11 @@ func (s *Service) handleCommercialProof(ctx context.Context, account, stateConta
 	if err != nil {
 		return true, err
 	}
-	notice := proofValidationNotice(displayContact, *request)
+	job, err := s.queuePreReservation(ctx, account, stateContact, messageID, chat)
+	if err != nil {
+		return true, err
+	}
+	notice := proofValidationNotice(job.Code, displayContact, *request)
 	cfg, cfgErr := s.bitzStore.Public(ctx)
 	if cfgErr != nil {
 		return true, cfgErr
@@ -98,7 +102,6 @@ func (s *Service) handleCommercialProof(ctx context.Context, account, stateConta
 	if err := s.commercial.PaymentProofDelivered(ctx, account, stateContact); err != nil {
 		return true, err
 	}
-	s.startPreReservation(account, displayContact, messageID, chat, *request)
 	s.replyText(ctx, chat, "Recebi seu comprovante e encaminhei para validação. Nossa equipe confirmará a reserva por aqui.")
 	return true, nil
 }
@@ -118,8 +121,11 @@ func proofDestinations(approver string, operators []string) []string {
 	return result
 }
 
-func proofValidationNotice(contact string, request commercial.PreReservation) string {
-	return "🧾 *Comprovante aguardando validação*\n\n" + reservationSummary(contact, request) + "\n\nO arquivo recebido está anexado a esta mensagem."
+func proofValidationNotice(code, contact string, request commercial.PreReservation) string {
+	total := reservationTotal(request)
+	return "🧾 *Comprovante aguardando validação financeira*\n\n" + reservationSummary(contact, request) +
+		"\n*Sinal mínimo (50%): " + formatCommercialBRL((total+1)/2) + "*" +
+		"\n\nO arquivo recebido está anexado a esta mensagem. Confira o valor e responda:\n*confirmar pagamento " + code + "*"
 }
 
 func (s *Service) sendProofToPhone(ctx context.Context, phone, caption string, proof commercialProof) error {

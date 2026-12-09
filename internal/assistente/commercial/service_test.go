@@ -111,6 +111,10 @@ func TestOperatorTestSessionUsesIsolatedSyntheticContact(t *testing.T) {
 	if err != nil || guest.Handled {
 		t.Fatalf("synthetic contact escaped test-mode authorization: reply=%+v err=%v", guest, err)
 	}
+	allowlisted, err := s.Handle(context.Background(), Input{Account: "a", Contact: "5573999999999", MessageID: "allowlisted", Text: "oi", Now: now})
+	if err != nil || allowlisted.Handled {
+		t.Fatalf("allowlist activated test mode without explicit session: reply=%+v err=%v", allowlisted, err)
+	}
 
 	testReply, err := s.Handle(context.Background(), Input{Account: "a", Contact: "operator-test:557398396028", MessageID: "test", Text: "oi", Now: now, TestSession: true})
 	if err != nil || !testReply.Handled || !strings.Contains(testReply.Text, greeting) {
@@ -168,6 +172,10 @@ func TestBudgetSequenceWaitsForSelectionBeforePaymentInstruction(t *testing.T) {
 	if err = s.PaymentProofDelivered(context.Background(), "a", "guest"); err != nil {
 		t.Fatal(err)
 	}
+	pending, err = s.PendingPreReservation(context.Background(), "a", "guest")
+	if err != nil || pending == nil || pending.Categories[0].TotalCents != 250420 {
+		t.Fatalf("dados perdidos antes da confirmacao financeira: pending=%+v err=%v", pending, err)
+	}
 	r = handle(t, s, "after-proof", "", now.Add(5*time.Minute))
 	if r.Text != "" || r.AfterSelection != "" {
 		t.Fatalf("proof confirmation returned to message 3: %+v", r)
@@ -193,6 +201,76 @@ func TestNumericOneIsMenuChoiceOnlyDuringTriage(t *testing.T) {
 	}
 	if strings.Join(inputs, ",") != "orçamento,1" {
 		t.Fatalf("a quantidade reiniciou o orçamento: %v", inputs)
+	}
+}
+
+func TestNaturalBudgetPrefillsExplicitFieldsFromFirstRequest(t *testing.T) {
+	inputs := []string{}
+	s := fixture(t, func(_ context.Context, _, _, text string) (QuoteReply, error) {
+		inputs = append(inputs, text)
+		prompts := map[string]string{
+			"orçamento":  "Qual a data de check-in?",
+			"01/04/2027": "Qual a data de check-out?",
+			"08/05/2027": "Para quantos quartos?",
+			"1":          "Quantos adultos?",
+			"2":          "Quantas crianças ficarão neste quarto?",
+		}
+		return QuoteReply{Text: prompts[text], Active: true}, nil
+	})
+	s.SetAssistant(func(_ context.Context, req DialogueRequest) (DialogueAnswer, error) {
+		values := map[string]string{
+			"TRIAGE":                   "orçamento",
+			"PUBLIC_QUOTE_CHECKIN":     "01/04/2027",
+			"PUBLIC_QUOTE_CHECKOUT":    "08/05/2027",
+			"PUBLIC_QUOTE_ROOMS":       "1",
+			"PUBLIC_QUOTE_ROOM_ADULTS": "2",
+		}
+		value := values[req.Step]
+		return DialogueAnswer{Value: value, Understood: value != ""}, nil
+	})
+	configure(t, s, Config{Mode: Public})
+	now := time.Now()
+	handle(t, s, "prefill-1", "oi", now)
+	r := handle(t, s, "prefill-2", "oi eu quero uma suite para 2 adultos dia 01/04/2027 a 08/05/2027", now.Add(time.Minute))
+	if strings.Join(inputs, ",") != "orçamento,01/04/2027,08/05/2027,1,2" {
+		t.Fatalf("campos explícitos não foram reaproveitados: %v", inputs)
+	}
+	if !strings.Contains(r.Text, "crianças") {
+		t.Fatalf("o fluxo deveria perguntar apenas o dado ausente: %+v", r)
+	}
+}
+
+func TestNaturalBudgetPrefillsChildAgeFromFirstRequest(t *testing.T) {
+	inputs := []string{}
+	s := fixture(t, func(_ context.Context, _, _, text string) (QuoteReply, error) {
+		inputs = append(inputs, text)
+		if text == "2" && len(inputs) == 7 {
+			return QuoteReply{Text: "Escolha uma categoria", Active: false}, nil
+		}
+		return QuoteReply{Text: "próxima etapa", Active: true}, nil
+	})
+	s.SetAssistant(func(_ context.Context, req DialogueRequest) (DialogueAnswer, error) {
+		values := map[string]string{
+			"TRIAGE":                     "orçamento",
+			"PUBLIC_QUOTE_CHECKIN":       "04/01/2027",
+			"PUBLIC_QUOTE_CHECKOUT":      "06/01/2027",
+			"PUBLIC_QUOTE_ROOMS":         "1",
+			"PUBLIC_QUOTE_ROOM_ADULTS":   "2",
+			"PUBLIC_QUOTE_ROOM_CHILDREN": "1",
+			"PUBLIC_QUOTE_ROOM_AGES":     "2",
+		}
+		value := values[req.Step]
+		return DialogueAnswer{Value: value, Understood: value != ""}, nil
+	})
+	configure(t, s, Config{Mode: Public})
+	now := time.Now()
+	handle(t, s, "age-prefill-1", "oi", now)
+	r := handle(t, s, "age-prefill-2", "oi quero uma suite do dia 04/1/2027 a 06/01/2027 2 adultos e 1 criança de 02 anos", now.Add(time.Minute))
+	if strings.Join(inputs, ",") != "orçamento,04/01/2027,06/01/2027,1,2,1,2" {
+		t.Fatalf("idade explícita não foi reaproveitada: %v", inputs)
+	}
+	if strings.Contains(strings.ToLower(r.Text), "idade") {
+		t.Fatalf("o fluxo repetiu a pergunta da idade: %+v", r)
 	}
 }
 

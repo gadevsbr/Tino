@@ -33,7 +33,7 @@ func (r *hotelRuntime) panelHealth(ctx context.Context, contacts []controlpanel.
 			health.StalledContacts++
 		}
 	}
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM bitz_prereservations WHERE status IN ('awaiting_approval','manual_review')`).Scan(&health.AwaitingApproval)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM bitz_prereservations WHERE status IN ('awaiting_payment_confirmation','awaiting_approval','manual_review')`).Scan(&health.AwaitingApproval)
 	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM commercial_payment_proofs`).Scan(&health.PendingProofs)
 	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM backups`).Scan(&health.BackupCount)
 	if latest, err := r.backup.Latest(ctx); err == nil {

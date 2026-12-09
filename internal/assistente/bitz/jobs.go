@@ -13,6 +13,7 @@ import (
 
 const (
 	JobRunning          = "running"
+	JobAwaitingPayment  = "awaiting_payment_confirmation"
 	JobAwaitingApproval = "awaiting_approval"
 	JobApproved         = "approved"
 	JobFailed           = "failed"
@@ -78,6 +79,23 @@ func (j *Jobs) set(ctx context.Context, id, status, message string) error {
 }
 func (j *Jobs) AwaitingApproval(ctx context.Context, id string) error {
 	return j.set(ctx, id, JobAwaitingApproval, "")
+}
+func (j *Jobs) AwaitingPayment(ctx context.Context, id string) error {
+	return j.set(ctx, id, JobAwaitingPayment, "")
+}
+func (j *Jobs) ConfirmPayment(ctx context.Context, code string) (Job, error) {
+	job, err := j.ByCode(ctx, strings.ToUpper(strings.TrimSpace(code)))
+	if err != nil {
+		return Job{}, err
+	}
+	if job.Status != JobAwaitingPayment {
+		return Job{}, fmt.Errorf("pagamento da prÃ©-reserva %s nÃ£o aguarda confirmaÃ§Ã£o", code)
+	}
+	if err = j.set(ctx, job.ID, JobRunning, ""); err != nil {
+		return Job{}, err
+	}
+	job.Status = JobRunning
+	return job, nil
 }
 func (j *Jobs) Fail(ctx context.Context, id string, cause error) error {
 	msg := ""

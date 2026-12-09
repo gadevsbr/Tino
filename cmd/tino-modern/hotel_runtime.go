@@ -20,6 +20,7 @@ import (
 	"github.com/gadevsbr/tino/internal/assistente/conversation"
 	assistdb "github.com/gadevsbr/tino/internal/assistente/database"
 	"github.com/gadevsbr/tino/internal/assistente/extratos"
+	"github.com/gadevsbr/tino/internal/assistente/guestai"
 	"github.com/gadevsbr/tino/internal/assistente/reports"
 	"github.com/gadevsbr/tino/internal/assistente/rooms"
 	assistwa "github.com/gadevsbr/tino/internal/assistente/whatsapp"
@@ -71,15 +72,28 @@ func openHotelRuntime(parent context.Context, dataDir, version string, settings 
 	advanceRepo := advances.NewRepository(db, location)
 	application := assistapp.New(roomRepo, conversation.NewRepository(db)).EnableCash(cashRepo).EnableAdvances(advanceRepo)
 	capStore := capability.NewStore(filepath.Join(dataDir, "capabilities.json"))
+	groq := guestai.NewClient(guestai.NewStore(filepath.Join(operationsDir, "guest-ai-config.json")))
 	assist := func(ctx context.Context, req commercial.DialogueRequest) (commercial.DialogueAnswer, error) {
-		ai, err := flow.ConfiguredAI(capStore)
-		if err != nil {
-			return commercial.DialogueAnswer{}, err
+		cloudflare := func() (commercial.DialogueAnswer, error) {
+			ai, err := flow.ConfiguredAI(capStore)
+			if err != nil {
+				return commercial.DialogueAnswer{}, err
+			}
+			if ai == nil {
+				return commercial.DialogueAnswer{}, fmt.Errorf("Cloudflare IA desativada")
+			}
+			return ai.Converse(ctx, req)
 		}
-		if ai == nil {
-			return commercial.DialogueAnswer{}, fmt.Errorf("IA desativada")
+		if req.Task == "phrase" {
+			if answer, err := groq.Converse(ctx, req); err == nil {
+				return answer, nil
+			}
+			return cloudflare()
 		}
-		return ai.Converse(ctx, req)
+		if answer, err := cloudflare(); err == nil && answer.Understood {
+			return answer, nil
+		}
+		return groq.Converse(ctx, req)
 	}
 	application.EnableGuestAssistant(assist)
 	service, err := assistwa.NewWithClient(parent, cfg, db, application, client)

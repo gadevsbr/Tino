@@ -62,3 +62,30 @@ func TestManualReviewCanBeApprovedAfterOperatorFinishesBitz(t *testing.T) {
 		t.Fatalf("approved=%+v err=%v", approved, err)
 	}
 }
+
+func TestPaymentMustBeConfirmedBeforeBitzRun(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "hotel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	jobs, err := NewJobs(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _, err := jobs.Claim(ctx, "payment-gate", "account", "contact", "5511@s.whatsapp.net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = jobs.AwaitingPayment(ctx, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := jobs.ConfirmPayment(ctx, job.Code)
+	if err != nil || confirmed.Status != JobRunning {
+		t.Fatalf("confirmed=%+v err=%v", confirmed, err)
+	}
+	if _, err = jobs.ConfirmPayment(ctx, job.Code); err == nil {
+		t.Fatal("confirmacao financeira duplicada aceita")
+	}
+}

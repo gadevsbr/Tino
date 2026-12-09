@@ -16,7 +16,7 @@ try {
     }
     Push-Location (Join-Path $projectRoot "cmd\tino-modern")
     try {
-        & $wails build -clean -tags bitzpackaged -o Tino.exe -ldflags "-X main.version=$Version"
+        & $wails build -tags bitzpackaged -o Tino.exe -ldflags "-X main.version=$Version"
         if ($LASTEXITCODE -ne 0) { throw "build da interface moderna falhou" }
     } finally {
         Pop-Location

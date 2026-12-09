@@ -48,3 +48,25 @@ func TestStoreConversationHistory(t *testing.T) {
 		t.Fatalf("handoff unread=%#v err=%v", chats, err)
 	}
 }
+
+func TestStoreIgnoresGroupsStatusChannelsAndProtocolMessages(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "chats.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for i, jid := range []types.JID{types.NewJID("123", types.GroupServer), types.NewJID("status", types.BroadcastServer), types.NewJID("123", types.NewsletterServer)} {
+		evt := &events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: jid, Sender: jid}, ID: types.MessageID("ignored" + string(rune('a'+i))), Timestamp: time.Now()}, Message: &waE2E.Message{Conversation: proto.String("não listar")}}
+		if err := s.SaveEvent(context.Background(), evt, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	private := types.NewJID("5511", types.DefaultUserServer)
+	if err := s.SaveEvent(context.Background(), &events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: private, Sender: private}, ID: "protocol", Timestamp: time.Now()}, Message: &waE2E.Message{}}, true); err != nil {
+		t.Fatal(err)
+	}
+	chats, err := s.Conversations(context.Background(), "")
+	if err != nil || len(chats) != 0 {
+		t.Fatalf("fontes internas foram listadas: %#v err=%v", chats, err)
+	}
+}

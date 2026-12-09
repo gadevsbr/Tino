@@ -14,7 +14,7 @@ func scraplingCommand() (string, []string, error) {
 		return "", nil, err
 	}
 	for {
-		python := filepath.Join(root, "data", "bitz-runtime", "Scripts", "python.exe")
+		python := filepath.Join(root, "data", "bitz-runtime-py314", "Scripts", "python.exe")
 		script := filepath.Join(root, "internal", "assistente", "bitz", "scrapling", "runner.py")
 		if _, err := os.Stat(python); err == nil {
 			if _, err := os.Stat(script); err == nil {

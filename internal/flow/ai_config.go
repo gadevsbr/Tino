@@ -5,6 +5,7 @@ import (
 	"github.com/gadevsbr/tino/internal/capability"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -34,9 +35,21 @@ func ConfiguredAI(store *capability.Store) (*AIService, error) {
 }
 
 func NewAIService(endpoint, token string) (*AIService, error) {
+	endpoint = NormalizeAIEndpoint(endpoint)
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || token == "" {
 		return nil, fmt.Errorf("informe o endereço HTTPS do Worker e a chave de acesso")
 	}
 	return &AIService{Endpoint: endpoint, Token: token, Model: "@cf/meta/llama-3.1-8b-instruct-fp8", MaxTokens: 500, Timeout: 30 * time.Second, Client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+}
+
+// NormalizeAIEndpoint accepts the Worker root or either supported route and
+// stores the generic completion route. Converse derives /conversation from it.
+func NormalizeAIEndpoint(endpoint string) string {
+	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	endpoint = strings.TrimSuffix(endpoint, "/conversation")
+	if !strings.HasSuffix(endpoint, "/reply") {
+		endpoint += "/reply"
+	}
+	return endpoint
 }

@@ -37,6 +37,15 @@ func TestAIReplyRulesFallbackAndAuthentication(t *testing.T) {
 	}
 }
 
+func TestNormalizeAIEndpoint(t *testing.T) {
+	base := "https://tino-support-ai.example.workers.dev"
+	for _, input := range []string{base, base + "/", base + "/reply", base + "/conversation"} {
+		if got := NormalizeAIEndpoint(input); got != base+"/reply" {
+			t.Fatalf("NormalizeAIEndpoint(%q) = %q", input, got)
+		}
+	}
+}
+
 type errorTransport struct{}
 
 func (errorTransport) RoundTrip(*http.Request) (*http.Response, error) {

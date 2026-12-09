@@ -132,11 +132,19 @@ func TestPreReservationNoticeIncludesGuestAndRoomSummary(t *testing.T) {
 			t.Fatalf("notice missing %q:\n%s", expected, notice)
 		}
 	}
-	proofNotice := proofValidationNotice("5573999999999", commercial.PreReservation{CheckIn: "10/10/2026", CheckOut: "12/10/2026", Categories: []omnibees.Category{{Name: "Suíte Deluxe", TotalCents: 250420}}, Rooms: []commercial.QuoteRoom{{Adults: 2}}})
+	proofNotice := proofValidationNotice("PAY123", "5573999999999", commercial.PreReservation{CheckIn: "10/10/2026", CheckOut: "12/10/2026", Categories: []omnibees.Category{{Name: "Suíte Deluxe", TotalCents: 250420}}, Rooms: []commercial.QuoteRoom{{Adults: 2}}})
 	for _, expected := range []string{"Comprovante aguardando validação", "Suíte Deluxe", "R$ 2.504,20", "arquivo recebido está anexado"} {
 		if !strings.Contains(proofNotice, expected) {
 			t.Fatalf("proof notice missing %q:\n%s", expected, proofNotice)
 		}
+	}
+}
+
+func TestProofNoticeIncludesMinimumDepositAndFinanceCommand(t *testing.T) {
+	request := commercial.PreReservation{Categories: []omnibees.Category{{TotalCents: 250420}}}
+	notice := proofValidationNotice("PAY123", "5573999999999", request)
+	if !strings.Contains(notice, "R$ 1.252,10") || !strings.Contains(notice, "confirmar pagamento PAY123") {
+		t.Fatalf("proof notice sem sinal minimo ou comando financeiro:\n%s", notice)
 	}
 }
 

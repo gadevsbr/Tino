@@ -65,6 +65,11 @@ func (s *Service) enableCommercial(ctx context.Context) error {
 	if err := s.ensureTransportSchema(ctx); err != nil {
 		return err
 	}
+	// A test session is deliberately ephemeral. After a restart/reconnect the
+	// operator must explicitly send "testar atendimento" again.
+	if _, err := s.domainDB.ExecContext(ctx, `DELETE FROM whatsapp_commercial_tests`); err != nil {
+		return err
+	}
 	// Context-scoped cap bounds actual downloaded ciphertext, including servers
 	// with dishonest or absent Content-Length. Other document downloads retain
 	// their existing behavior.
@@ -88,6 +93,25 @@ func approvalCode(text string) string {
 	n := utils.Normalize(text)
 	n = strings.TrimPrefix(n, "aprovar pre reserva ")
 	n = strings.TrimPrefix(n, "aprovar pre-reserva ")
+	return strings.ToUpper(strings.TrimSpace(n))
+}
+
+func (s *Service) paymentConfirmationCommand(ctx context.Context, sender, text string) bool {
+	if s.bitzStore == nil || sender == "" {
+		return false
+	}
+	n := utils.Normalize(text)
+	if !strings.HasPrefix(n, "confirmar pagamento ") && !strings.HasPrefix(n, "confirmar ") {
+		return false
+	}
+	cfg, err := s.bitzStore.Public(ctx)
+	return (err == nil && cfg.ApproverPhone != "" && config.SamePhoneNumber(cfg.ApproverPhone, sender)) || s.auth.Allowed(sender)
+}
+
+func paymentConfirmationCode(text string) string {
+	n := utils.Normalize(text)
+	n = strings.TrimPrefix(n, "confirmar pagamento ")
+	n = strings.TrimPrefix(n, "confirmar ")
 	return strings.ToUpper(strings.TrimSpace(n))
 }
 
@@ -137,26 +161,11 @@ func processableMessage(evt *events.Message) bool {
 	return m.GetConversation() != "" || m.GetExtendedTextMessage() != nil || m.GetImageMessage() != nil || m.GetVideoMessage() != nil || m.GetAudioMessage() != nil || m.GetDocumentMessage() != nil || m.GetProductMessage() != nil
 }
 
-// AllowsFlow keeps operator commands and commercial conversations with their owner.
+// AllowsFlow deliberately blocks the legacy generic responder. Hotel WhatsApp
+// traffic is owned by the command transport above and by the explicitly gated
+// commercial service; otherwise arbitrary messages would reach the AI fallback.
 func (s *Service) AllowsFlow(evt *events.Message) bool {
-	if !processableMessage(evt) || evt.Info.IsFromMe || evt.Info.IsGroup {
-		return false
-	}
-	contact := s.resolvePhone(context.Background(), evt.Info.Sender, evt.Info.SenderAlt)
-	if contact != "" && s.auth.Allowed(contact) {
-		return false
-	}
-	if s.commercial == nil {
-		return true
-	}
-	cfg, err := s.commercial.Configuration(context.Background(), s.accountJID())
-	if err != nil {
-		return false
-	}
-	if contact == "" {
-		contact = evt.Info.Sender.ToNonAD().String()
-	}
-	return !admitted(cfg, commercialContact(cfg, contact))
+	return false
 }
 
 func individualJID(j types.JID) bool {
@@ -201,18 +210,20 @@ func phoneArgument(raw string) (string, bool) {
 	return raw, true
 }
 
+func commercialOperatorError(err error) string {
+	if err == nil {
+		return "erro desconhecido"
+	}
+	message := strings.TrimSpace(err.Error())
+	runes := []rune(message)
+	if len(runes) > 300 {
+		message = string(runes[:300])
+	}
+	return message
+}
+
 func admitted(cfg commercial.Config, contact string) bool {
-	if cfg.Mode == commercial.Public {
-		return true
-	}
-	if cfg.Mode == commercial.Test {
-		for _, number := range cfg.Allowlist {
-			if number == contact {
-				return true
-			}
-		}
-	}
-	return false
+	return cfg.Mode == commercial.Public
 }
 
 // Return the configured phone spelling when WhatsApp uses the Brazilian
@@ -237,6 +248,33 @@ func (s *Service) handleCommercialOperator(ctx context.Context, account, operato
 	var err error
 	handled := true
 	switch {
+	case s.paymentConfirmationCommand(ctx, operator, text):
+		var job bitz.Job
+		job, err = s.bitzJobs.ConfirmPayment(ctx, paymentConfirmationCode(text))
+		if err == nil {
+			var request *commercial.PreReservation
+			request, err = s.commercial.PendingPreReservation(ctx, job.Account, job.Contact)
+			// Older test-mode jobs stored the visible phone instead of the
+			// isolated commercial contact. Recover those jobs transparently.
+			if err == nil && request == nil && !strings.HasPrefix(job.Contact, "operator-test:") {
+				request, err = s.commercial.PendingPreReservation(ctx, job.Account, commercialTestContact(job.Contact))
+			}
+			if err == nil && request == nil {
+				err = errors.New("dados da hospedagem nÃ£o encontrados")
+			}
+			if err == nil {
+				var guest types.JID
+				guest, err = types.ParseJID(job.ChatJID)
+				if err == nil {
+					s.runPreReservation(job, guest, *request)
+				}
+			}
+			if err != nil {
+				// No Bitz execution started: return the job to a retryable state.
+				_ = s.bitzJobs.AwaitingPayment(ctx, job.ID)
+			}
+		}
+		reply = "Pagamento confirmado. Vou tentar criar a prÃ©-reserva no Bitz; se a automaÃ§Ã£o nÃ£o concluir, os operadores receberÃ£o os dados para lanÃ§amento manual."
 	case s.bitzApprovalCommand(ctx, operator, text):
 		var job bitz.Job
 		job, err = s.bitzJobs.Approve(ctx, approvalCode(text))
@@ -307,8 +345,8 @@ func (s *Service) handleCommercialOperator(ctx context.Context, account, operato
 	case n == "testar atendimento":
 		var cfg commercial.Config
 		cfg, err = s.commercial.Configuration(ctx, account)
-		if err == nil && !admitted(cfg, commercialContact(cfg, operator)) {
-			s.replyText(ctx, chat, "Primeiro configure comercial teste <seu telefone com DDI>. Depois envie testar atendimento. Para testar com hóspede externo, configure o número dele.")
+		if err == nil && cfg.Mode != commercial.Test {
+			s.replyText(ctx, chat, "Ative o modo comercial de teste antes de enviar testar atendimento.")
 			return true
 		}
 		if err == nil {
@@ -335,8 +373,8 @@ func (s *Service) handleCommercialOperator(ctx context.Context, account, operato
 	}
 	if handled {
 		if err != nil {
-			reply = "Não foi possível concluir a operação comercial. Confira a configuração e tente novamente."
-			slog.Error("commercial operator operation failed")
+			reply = "Não foi possível concluir a operação comercial: " + commercialOperatorError(err)
+			slog.Error("commercial operator operation failed", "error", err)
 		}
 		s.replyText(ctx, chat, reply)
 		return true
@@ -544,9 +582,6 @@ func (s *Service) handleGuestAs(ctx context.Context, account, stateContact, disp
 			slog.Error("commercial payment instruction failed")
 		}
 	}
-	if result.PreReservation != nil {
-		s.startPreReservation(account, displayContact, messageID, chat, *result.PreReservation)
-	}
 }
 
 func (s *Service) waitGuestReply(ctx context.Context, chat types.JID) bool {
@@ -570,15 +605,24 @@ func (s *Service) waitGuestReply(ctx context.Context, chat types.JID) bool {
 	}
 }
 
-func (s *Service) startPreReservation(account, contact, messageID string, chat types.JID, request commercial.PreReservation) {
+func (s *Service) queuePreReservation(ctx context.Context, account, contact, messageID string, chat types.JID) (bitz.Job, error) {
 	jobID := transportMessageKey("bitz", account, contact, messageID)
-	job, claimed, err := s.bitzJobs.Claim(context.Background(), jobID, account, contact, chat.ToNonAD().String())
-	if err != nil || !claimed {
-		if err != nil {
-			slog.Error("claim Bitz pre-reservation")
-		}
-		return
+	job, claimed, err := s.bitzJobs.Claim(ctx, jobID, account, contact, chat.ToNonAD().String())
+	if err != nil {
+		return bitz.Job{}, err
 	}
+	if !claimed {
+		return job, nil
+	}
+	if err := s.bitzJobs.AwaitingPayment(ctx, job.ID); err != nil {
+		return bitz.Job{}, err
+	}
+	job.Status = bitz.JobAwaitingPayment
+	return job, nil
+}
+
+func (s *Service) runPreReservation(job bitz.Job, chat types.JID, request commercial.PreReservation) {
+	account, contact := job.Account, job.Contact
 	categories := make([]bitz.RoomCategory, len(request.Categories))
 	for i, category := range request.Categories {
 		categories[i] = bitz.RoomCategory{Key: category.Key, SourceKey: category.SourceKey, Name: category.Name}
@@ -601,7 +645,6 @@ func (s *Service) startPreReservation(account, contact, messageID string, chat t
 		if runErr != nil {
 			_ = s.bitzJobs.ManualReview(ctx, job.ID, runErr)
 			s.commercial.RecordFailure(ctx, "bitz", account, contact, runErr)
-			s.replyText(ctx, chat, "Recebi sua solicitação. Nossa equipe está concluindo a pré-reserva e seguirá com você por aqui.")
 			details := strings.Replace(preReservationNotice(job.Code, contact, request), "✅ *Pré-reserva criada no Bitz*", "📋 *Dados para pré-reserva manual*", 1)
 			notice := "⚠️ *A automação do Bitz não concluiu*\n\n" + details + "\n\nMotivo técnico: " + operatorSafeBitzError(runErr)
 			for _, phone := range s.reservationOperatorPhones(publicCfg.ApproverPhone) {
@@ -727,6 +770,14 @@ func reservationSummary(contact string, request commercial.PreReservation) strin
 	}
 	fmt.Fprintf(&b, "\n*Valor total: %s*", formatCommercialBRL(total))
 	return b.String()
+}
+
+func reservationTotal(request commercial.PreReservation) int64 {
+	var total int64
+	for _, category := range request.Categories {
+		total += category.TotalCents
+	}
+	return total
 }
 
 func formatCommercialBRL(cents int64) string {

@@ -10,7 +10,7 @@ import {
 import {
   ChooseCSV, ChooseWorkspace, Connect, ExportAudit, GetCapabilities, GetFlow,
   GetMessages, GetStatus, ListChats, ResetSession, RunBatch, SaveCapabilities,
-  SaveFlow, SendMessage, StartFlow, TestFlow, GetAIStatus, ConfigureAI, TestAI, SuggestAIReply, PreviewCommercialAI,
+  SaveFlow, SendMessage, SendAttachment, StartFlow, TestFlow, GetAIStatus, ConfigureAI, ConfigureGroq, TestAI, SuggestAIReply, PreviewCommercialAI,
   GetControlPanel, LoginControlPanel, DisconnectControlPanel, OpenControlPanel
   , ExportOperationalPDF, FinanceDashboard, GetReceiptPreview, ListAdvances,
   ListReceipts, ListStatementWeeks, ShareOperationalPDF, ChooseCashPDFs, ImportCashPDFs
@@ -108,11 +108,11 @@ function Conversations({ status, qr, busy, connect, reset, refreshStatus, notify
       <div className="info-strip"><ShieldCheck/><span>O Tino não solicita sua senha e mantém a sessão somente neste computador.</span></div>
     </section>
   </div>
-  return <section className="panel" style={{minHeight:'calc(100vh - 154px)',display:'grid',placeItems:'center'}}><div className="wa-chat-empty" role="status"><div className="wa-empty-orbit"><MessageCircle/></div><h2>Não foi possível carregar as mensagens</h2><p>Tente novamente mais tarde.</p></div></section>
+  return <ChatWorkspace notify={notify}/>
 }
 
 function ChatWorkspace({ notify }) {
-  const [search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[chats,setChats]=useState([]),[selected,setSelected]=useState(null),[messages,setMessages]=useState([]),[text,setText]=useState(''),[sending,setSending]=useState(false),[suggesting,setSuggesting]=useState(false),[typing,setTyping]=useState(false),[live,setLive]=useState(true)
+  const [search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[chats,setChats]=useState([]),[selected,setSelected]=useState(null),[messages,setMessages]=useState([]),[text,setText]=useState(''),[sending,setSending]=useState(false),[suggesting,setSuggesting]=useState(false),[typing,setTyping]=useState(false),[live,setLive]=useState(true),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('')
   const scrollRef=useRef(null),stickRef=useRef(true),selectedRef=useRef(null),refreshSeq=useRef(0)
   selectedRef.current=selected
   const refresh=async(markRead=false)=>{
@@ -129,12 +129,15 @@ function ChatWorkspace({ notify }) {
         if(seq===refreshSeq.current)setMessages(next)
       }
       setLive(true)
-    }catch(e){setLive(false);if(markRead)notify(String(e),'error')}
+      setLoadError('')
+    }catch(e){setLive(false);setLoadError(String(e));if(markRead)notify(String(e),'error')}
+    finally{setLoading(false)}
   }
   useEffect(()=>{refresh();const offChanged=EventsOn('chats:changed',()=>refresh());const offPresence=EventsOn('chats:presence',evt=>{if(evt?.jid===selectedRef.current?.JID)setTyping(evt.state==='composing')});const timer=setInterval(()=>refresh(),15000);return()=>{offChanged();offPresence();clearInterval(timer)}},[search])
   useEffect(()=>{const el=scrollRef.current;if(!el)return;if(stickRef.current||messages.at(-1)?.FromMe)requestAnimationFrame(()=>el.scrollTo({top:el.scrollHeight,behavior:'smooth'}))},[messages])
   const open=async c=>{setSelected(c);selectedRef.current=c;stickRef.current=true;try{setMessages(await GetMessages(c.JID)||[]);setChats(await ListChats(search)||[])}catch(e){notify(String(e),'error')}}
   const send=async()=>{if(!selected||!text.trim())return;const body=text.trim();setSending(true);try{await SendMessage(selected.JID,body);setText('');stickRef.current=true;await refresh()}catch(e){notify(String(e),'error')}finally{setSending(false)}}
+  const attach=async()=>{if(!selected||sending)return;setSending(true);try{await SendAttachment(selected.JID,text.trim());setText('');stickRef.current=true;await refresh()}catch(e){if(String(e))notify(String(e),'error')}finally{setSending(false)}}
   const suggest=async()=>{if(!selected||suggesting)return;const target=selected.JID;const original=text;setSuggesting(true);try{const draft=await SuggestAIReply(target);if(selectedRef.current?.JID===target)setText(current=>current===original?draft:current)}catch(e){notify(String(e),'error')}finally{setSuggesting(false)}}
   const onKeyDown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}}
   const visible=chats.filter(c=>filter==='unread'?c.Unread>0:filter==='groups'?c.JID.endsWith('@g.us'):true)
@@ -144,15 +147,17 @@ function ChatWorkspace({ notify }) {
       <header className="wa-list-head"><div><span className="wa-title">Conversas</span><small>{chats.length} atendimentos</small></div><div className="wa-head-actions"><button title="Atualizar conversas" onClick={()=>refresh(true)}><RefreshCw/></button><button title="Mais opções"><MoreHorizontal/></button></div></header>
       <div className="wa-search"><Search/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar ou iniciar nova conversa"/></div>
       <div className="wa-filters"><button className={filter==='all'?'active':''} onClick={()=>setFilter('all')}>Todas</button><button className={filter==='unread'?'active':''} onClick={()=>setFilter('unread')}>Não lidas {unreadTotal>0&&<span>{unreadTotal}</span>}</button><button className={filter==='groups'?'active':''} onClick={()=>setFilter('groups')}>Grupos</button></div>
-      <div className="wa-conversation-list">{visible.map(c=><button key={c.JID} className={selected?.JID===c.JID?'selected':''} onClick={()=>open(c)}><ChatAvatar chat={c}/><span className="wa-conversation-copy"><span className="wa-row-top"><b>{displayChatName(c)}</b><time>{chatTime(c.LastAt)}</time></span><span className="wa-row-bottom"><small>{c.LastMessage||'Sem mensagens de texto'}</small>{c.Unread>0&&<span className="wa-unread">{c.Unread}</span>}</span></span></button>)}{!visible.length&&<Empty icon={MessageCircle} title="Nenhuma conversa encontrada" text="Tente outro filtro ou aguarde a sincronização."/>}</div>
+      <div className="wa-conversation-list">{loading&&<div className="wa-list-state" role="status"><LoaderCircle className="spin"/><span>Carregando conversas…</span></div>}{!loading&&loadError&&!chats.length&&<div className="wa-list-state error" role="alert"><X/><b>Não foi possível sincronizar</b><button onClick={()=>{setLoading(true);refresh(true)}}>Tentar novamente</button></div>}{visible.map(c=><button key={c.JID} className={selected?.JID===c.JID?'selected':''} onClick={()=>open(c)}><ChatAvatar chat={c}/><span className="wa-conversation-copy"><span className="wa-row-top"><b>{displayChatName(c)}</b><time>{chatTime(c.LastAt)}</time></span><span className="wa-row-bottom"><small>{c.LastMessage||'Sem mensagens de texto'}</small>{c.Unread>0&&<span className="wa-unread">{c.Unread}</span>}</span></span></button>)}{!loading&&!loadError&&!visible.length&&<Empty icon={MessageCircle} title="Nenhuma conversa encontrada" text="Tente outro filtro ou aguarde a sincronização."/>}</div>
     </section>
     <section className="wa-chat">{selected?<>
       <header className="wa-chat-head"><ChatAvatar chat={selected}/><div className="wa-chat-identity"><b>{displayChatName(selected)}</b><small className={typing?'typing':''}>{typing?'digitando…':selected.JID.endsWith('@g.us')?'grupo do WhatsApp':'mensagens sincronizadas em tempo real'}</small></div><span className={`wa-live ${live?'online':''}`}><i/>{live?'Ao vivo':'Reconectando'}</span><button className="wa-icon" title="Buscar nesta conversa"><Search/></button><button className="wa-icon" title="Mais opções"><MoreHorizontal/></button></header>
-      <div className="wa-message-scroll" ref={scrollRef} onScroll={e=>{const el=e.currentTarget;stickRef.current=el.scrollHeight-el.scrollTop-el.clientHeight<90}}>{messages.length>0&&<div className="wa-day"><span>{messageDay(messages[0].Timestamp)}</span></div>}{messages.map((m,i)=><React.Fragment key={m.ID}>{i>0&&dayKey(messages[i-1].Timestamp)!==dayKey(m.Timestamp)&&<div className="wa-day"><span>{messageDay(m.Timestamp)}</span></div>}<div className={`wa-bubble ${m.FromMe?'mine':'theirs'}`}><p>{m.Text}</p><span className="wa-meta"><time>{messageTime(m.Timestamp)}</time>{m.FromMe&&<CheckCheck/>}</span></div></React.Fragment>)}{typing&&<div className="wa-typing"><i/><i/><i/></div>}</div>
-      <footer className="wa-composer"><button title="Sugerir resposta com IA - revise antes de enviar" aria-label="Sugerir resposta com IA" onClick={suggest} disabled={suggesting||sending||selected.JID.endsWith('@g.us')}>{suggesting?<LoaderCircle className="spin"/>:<Sparkles/>}</button><button title="Emoji"><Smile/></button><button title="Anexar"><Paperclip/></button><textarea rows="1" value={text} onChange={e=>setText(e.target.value)} onKeyDown={onKeyDown} placeholder="Digite uma mensagem"/><button className={text.trim()?'send':'mic'} title={text.trim()?'Enviar':'Mensagem de voz'} onClick={text.trim()?send:undefined} disabled={sending}>{sending?<LoaderCircle className="spin"/>:text.trim()?<Send/>:<Mic/>}</button></footer>
+      <div className="wa-message-scroll" ref={scrollRef} onScroll={e=>{const el=e.currentTarget;stickRef.current=el.scrollHeight-el.scrollTop-el.clientHeight<90}}>{messages.length>0&&<div className="wa-day"><span>{messageDay(messages[0].Timestamp)}</span></div>}{messages.map((m,i)=><React.Fragment key={m.ID}>{i>0&&dayKey(messages[i-1].Timestamp)!==dayKey(m.Timestamp)&&<div className="wa-day"><span>{messageDay(m.Timestamp)}</span></div>}<div className={`wa-bubble ${m.FromMe?'mine':'theirs'}`}><MessageMedia message={m}/>{m.Text&&<p>{m.Text}</p>}<span className="wa-meta"><time>{messageTime(m.Timestamp)}</time>{m.FromMe&&<CheckCheck/>}</span></div></React.Fragment>)}{typing&&<div className="wa-typing"><i/><i/><i/></div>}</div>
+      <footer className="wa-composer"><button title="Sugerir resposta com IA - revise antes de enviar" aria-label="Sugerir resposta com IA" onClick={suggest} disabled={suggesting||sending||selected.JID.endsWith('@g.us')}>{suggesting?<LoaderCircle className="spin"/>:<Sparkles/>}</button><button title="Emoji"><Smile/></button><button title="Anexar imagem ou arquivo" aria-label="Anexar imagem ou arquivo" onClick={attach} disabled={sending}><Paperclip/></button><textarea rows="1" value={text} onChange={e=>setText(e.target.value)} onKeyDown={onKeyDown} placeholder="Digite uma mensagem"/><button className={text.trim()?'send':'mic'} title={text.trim()?'Enviar':'Mensagem de voz'} onClick={text.trim()?send:undefined} disabled={sending}>{sending?<LoaderCircle className="spin"/>:text.trim()?<Send/>:<Mic/>}</button></footer>
     </>:<div className="wa-chat-empty"><div className="wa-empty-orbit"><MessageCircle/></div><h2>Tino Conversas</h2><p>Envie e receba mensagens sem precisar atualizar a tela.</p><span className={`wa-live ${live?'online':''}`}><i/>{live?'Sincronização em tempo real ativa':'Reconectando eventos'}</span></div>}</section>
   </div>
 }
+
+function MessageMedia({message:m}){if(!m.MediaType)return null;if(m.MediaDataURL&&['image','sticker'].includes(m.MediaType))return <img className="wa-media-image" src={m.MediaDataURL} alt={m.FileName||'Imagem recebida'}/>;if(m.MediaDataURL&&m.MediaType==='video')return <video className="wa-media-video" src={m.MediaDataURL} controls/>;if(m.MediaDataURL&&m.MediaType==='audio')return <audio className="wa-media-audio" src={m.MediaDataURL} controls/>;return <a className="wa-media-file" href={m.MediaDataURL||undefined} download={m.FileName||'anexo'}><FileText/><span><b>{m.FileName||'Anexo'}</b><small>{m.MediaDataURL?'Clique para abrir ou salvar':'Arquivo ainda não baixado'}</small></span>{m.MediaDataURL&&<Download/>}</a>}
 
 function displayChatName(chat){const value=(chat?.Name||chat?.JID||'Contato').replace(/@.+$/,'');return value}
 function ChatAvatar({chat}){const name=displayChatName(chat),parts=name.trim().split(/\s+/),initials=parts.length>1?(parts[0][0]+parts.at(-1)[0]):name.slice(0,2);return <span className={`wa-avatar ${chat?.JID?.endsWith('@g.us')?'group':''}`}>{initials.toUpperCase()}</span>}
@@ -262,9 +267,25 @@ function ActivityPage({ items }) { return <div className="stack"><div className=
 function Empty({ icon:Icon,title,text }) { return <div className="empty"><Icon/><b>{title}</b><span>{text}</span></div> }
 
 function AISettings({notify}) {
- const [status,setStatus]=useState(null),[endpoint,setEndpoint]=useState(''),[token,setToken]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('para 01'),[reply,setReply]=useState('');
- useEffect(()=>{let mounted=true;GetAIStatus().then(s=>{if(mounted){setStatus(s);setEndpoint(s.endpoint)}}).catch(e=>notify(String(e),'error'));const timer=setInterval(()=>GetAIStatus().then(s=>{if(mounted)setStatus(s)}).catch(()=>{}),5000);return()=>{mounted=false;clearInterval(timer)}},[]);
+ const [status,setStatus]=useState(null),[endpoint,setEndpoint]=useState(''),[token,setToken]=useState(''),[groqKey,setGroqKey]=useState(''),[groqModel,setGroqModel]=useState('openai/gpt-oss-20b'),[groqEnabled,setGroqEnabled]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('para 01'),[reply,setReply]=useState('');
+ useEffect(()=>{let mounted=true;GetAIStatus().then(s=>{if(mounted){setStatus(s);setEndpoint(s.endpoint);setGroqModel(s.groqModel||'openai/gpt-oss-20b');setGroqEnabled(!!s.groqEnabled)}}).catch(e=>notify(String(e),'error'));const timer=setInterval(()=>GetAIStatus().then(s=>{if(mounted)setStatus(s)}).catch(()=>{}),5000);return()=>{mounted=false;clearInterval(timer)}},[]);
  const save=async()=>{setBusy(true);try{await ConfigureAI(endpoint,token);setToken('');setStatus(await GetAIStatus());notify('Conexão testada e IA ativada')}catch(e){notify(String(e),'error')}finally{setBusy(false)}};
+ const saveGroq=async enabled=>{setBusy(true);try{await ConfigureGroq(enabled,groqModel,groqKey);setGroqKey('');setGroqEnabled(enabled);setStatus(await GetAIStatus());notify(enabled?'Groq testado e ativado':'Groq desativado')}catch(e){notify(String(e),'error')}finally{setBusy(false)}};
  const test=async()=>{setBusy(true);setReply('');try{setReply(await PreviewCommercialAI(message));setStatus(await GetAIStatus())}catch(e){notify(String(e),'error')}finally{setBusy(false)}};
- return <section className="panel stack"><h3>IA no atendimento</h3><p>{status?.ready?'Conexão preparada - IA no atendimento':'Conecte o serviço para ativar a IA'}</p><p>A IA acompanha o atendimento comercial: interpreta frases, datas, quantidades e escolhas, e adapta as perguntas com linguagem acolhedora. Preços, disponibilidade e aprovação continuam validados pelo sistema. Mensagens são processadas no Cloudflare. Em Conversas, o brilho também gera sugestões para revisão.</p><label className="field"><span>Endereço do serviço</span><input value={endpoint} onChange={e=>setEndpoint(e.target.value)} placeholder="https://seu-worker.workers.dev/reply"/></label><label className="field"><span>Chave de acesso protegida pelo Windows</span><input type="password" autoComplete="off" value={token} onChange={e=>setToken(e.target.value)} placeholder={status?.ready?'Chave salva - deixe vazio para manter':'Chave de acesso do serviço'}/></label><button className="primary" disabled={busy} onClick={save}>{busy?<LoaderCircle className="spin"/>:<ShieldCheck/>}Testar conexão e ativar</button><label className="field"><p>Interações de IA nesta sessão: {status?.commercialCalls||0}</p><span>Teste a quantidade de quartos com uma frase</span><textarea value={message} onChange={e=>setMessage(e.target.value)}/></label><button className="secondary" disabled={busy||!status?.ready} onClick={test}>Testar atendimento natural</button>{reply&&<div className="test-result"><Bot/><p>{reply}</p></div>}</section>
+ return <section className="panel stack">
+  <h3>IA no atendimento</h3>
+  <p>{status?.ready?'Conexão preparada - IA no atendimento':'Conecte ao menos um provedor de IA'}</p>
+  <p>Cloudflare e Groq trabalham com fallback seguro. Preços, disponibilidade, termos, pagamento e aprovação continuam validados localmente.</p>
+  <h4>Cloudflare AI</h4>
+  <label className="field"><span>Endereço do serviço</span><input value={endpoint} onChange={e=>setEndpoint(e.target.value)} placeholder="https://seu-worker.workers.dev/reply"/></label>
+  <label className="field"><span>Chave Cloudflare protegida pelo Windows</span><input type="password" autoComplete="off" value={token} onChange={e=>setToken(e.target.value)} placeholder={status?.endpoint?'Chave salva - deixe vazio para manter':'Chave de acesso do serviço'}/></label>
+  <button className="primary" disabled={busy} onClick={save}>{busy?<LoaderCircle className="spin"/>:<ShieldCheck/>}Testar e ativar Cloudflare</button>
+  <h4>Groq</h4>
+  <label className="field"><span>Modelo Groq</span><input value={groqModel} onChange={e=>setGroqModel(e.target.value)} placeholder="openai/gpt-oss-20b"/></label>
+  <label className="field"><span>Chave API Groq protegida pelo Windows</span><input type="password" autoComplete="off" value={groqKey} onChange={e=>setGroqKey(e.target.value)} placeholder={status?.groqKeySet?'Chave Groq salva - deixe vazio para manter':'gsk_...'}/></label>
+  <div className="button-row">{groqEnabled&&<button className="secondary" disabled={busy} onClick={()=>saveGroq(false)}>Desativar Groq</button>}<button className="primary" disabled={busy} onClick={()=>saveGroq(true)}><KeyRound/>Testar e ativar Groq</button></div>
+  <label className="field"><p>Interações Cloudflare nesta sessão: {status?.commercialCalls||0}</p><span>Teste a quantidade de quartos com uma frase</span><textarea value={message} onChange={e=>setMessage(e.target.value)}/></label>
+  <button className="secondary" disabled={busy||!status?.ready} onClick={test}>Testar atendimento natural</button>
+  {reply&&<div className="test-result"><Bot/><p>{reply}</p></div>}
+ </section>
 }

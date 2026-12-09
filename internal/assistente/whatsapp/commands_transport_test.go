@@ -107,14 +107,14 @@ func TestPhoneCommandsThroughAttachedTransport(t *testing.T) {
 	}
 	guest := types.NewJID("5511777777777", types.DefaultUserServer)
 	evt := &events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: guest, Sender: guest}, ID: "guest"}, Message: &waE2E.Message{Conversation: proto.String("ola")}}
-	if !service.AllowsFlow(evt) {
-		t.Fatal("guest flow should be available while commercial is disabled")
+	if service.AllowsFlow(evt) {
+		t.Fatal("disabled commercial mode admitted an arbitrary message to AI")
 	}
 	if err := service.commercial.Configure(ctx, service.accountJID(), commercial.Config{Mode: commercial.Public}); err != nil {
 		t.Fatal(err)
 	}
 	if service.AllowsFlow(evt) {
-		t.Fatal("commercial guest must not receive a second AI flow reply")
+		t.Fatal("public commercial guest must not receive a second generic AI reply")
 	}
 }
 

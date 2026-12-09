@@ -79,15 +79,15 @@ func Parse(input string) Command {
 	n := utils.Normalize(input)
 	raw := strings.ToLower(strings.TrimSpace(input))
 	if strings.Contains(raw, "book.omnibees.com/hotelresults?") {
-		parts := strings.Fields(strings.TrimSpace(input))
-		for _, part := range parts {
-			if strings.HasPrefix(strings.ToLower(part), "https://book.omnibees.com/hotelresults?") {
-				discount := 0
-				if m := regexp.MustCompile(`(?i)(?:desconto\s*)?(\d{1,2})%`).FindStringSubmatch(input); len(m) > 0 {
-					discount, _ = strconv.Atoi(m[1])
-				}
-				return Command{Kind: Quote, Text: part, Discount: discount}
+		link := regexp.MustCompile(`(?i)https://book\.omnibees\.com/hotelresults\?\S+`).FindString(input)
+		if link != "" {
+			link = strings.TrimRight(link, "\\.,;)")
+			remainder := strings.TrimSpace(strings.Replace(input, link, "", 1))
+			discount := 0
+			if m := regexp.MustCompile(`(?i)^(?:desconto\s*)?(\d{1,2})%$`).FindStringSubmatch(remainder); len(m) > 0 {
+				discount, _ = strconv.Atoi(m[1])
 			}
+			return Command{Kind: Quote, Text: link, Discount: discount}
 		}
 	}
 	if n == "orcamento" || n == "novo orcamento" {

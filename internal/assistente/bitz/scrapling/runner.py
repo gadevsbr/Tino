@@ -217,9 +217,16 @@ def execute(request):
         # Scrapling logs/swallow page_action exceptions: never infer success from HTTP 200.
         if flow.result.get('ok'):
             return flow.result
-        safe_login_retry = (flow.stage == 'login' and
-                            flow.result.get('code') in ('browser_or_timeout', 'login_not_completed'))
-        if not safe_login_retry or attempt > 0:
+        # Login and identity are safe to repeat in a fresh browser: no dates,
+        # room selection or save action have happened yet.
+        safe_early_retry = (
+            flow.stage in ('login', 'identity') and
+            flow.result.get('code') in (
+                'browser_or_timeout', 'login_not_completed',
+                'identity_form_not_opened', 'cpf_field_unavailable',
+                'cpf_search_unavailable', 'cpf_not_resolved',
+                'identity_advance_failed'))
+        if not safe_early_retry or attempt > 0:
             return flow.result
     return flow.result
 

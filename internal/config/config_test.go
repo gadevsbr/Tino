@@ -51,3 +51,21 @@ func TestDesktopKeepsConfiguredRelativeDataWithExecutable(t *testing.T) {
 		t.Fatalf("wrong configured data path: %s", cfg.DataDir)
 	}
 }
+
+func TestDesktopReusesExistingLegacyData(t *testing.T) {
+	base := t.TempDir()
+	legacy := filepath.Join(base, "data")
+	if err := os.MkdirAll(filepath.Join(legacy, "operations"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "operations", "bitz-config.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadDesktop(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DataDir != legacy {
+		t.Fatalf("legacy data ignored: %s", cfg.DataDir)
+	}
+}
