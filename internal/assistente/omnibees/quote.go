@@ -99,23 +99,23 @@ func Fetch(ctx context.Context, search Search) (string, error) {
 // FetchResult keeps category identities alongside the same verified totals used
 // by the operator quote. Callers must never reconstruct categories from prose.
 func FetchResult(ctx context.Context, search Search) (Result, error) {
-	prices, err := fetchPrices(ctx, search)
+	prices, availability, err := fetchQuoteData(ctx, search)
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Text: Format(search, prices), Categories: Categories(search, prices)}, nil
+	return Result{Text: FormatWithAvailability(search, prices, availability), Categories: CategoriesWithAvailability(search, prices, availability)}, nil
 }
 
-func fetchPrices(ctx context.Context, search Search) (map[string]int64, error) {
+func fetchQuoteData(ctx context.Context, search Search) (map[string]int64, map[string]string, error) {
 	if search.URL == nil {
-		return nil, errors.New("URL de orçamento ausente")
+		return nil, nil, errors.New("URL de orçamento ausente")
 	}
 	validated, err := ParseLink(search.URL.String(), search.Discount)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if validated.Adults != search.Adults || validated.Children != search.Children || !validated.CheckIn.Equal(search.CheckIn) || !validated.CheckOut.Equal(search.CheckOut) || fmt.Sprint(validated.Ages) != fmt.Sprint(search.Ages) {
-		return nil, errors.New("dados do orçamento divergem da URL")
+		return nil, nil, errors.New("dados do orçamento divergem da URL")
 	}
 	client := &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > 3 || req.URL.Scheme != "https" || !strings.EqualFold(req.URL.Hostname(), "book.omnibees.com") {
@@ -125,32 +125,36 @@ func fetchPrices(ctx context.Context, search Search) (map[string]int64, error) {
 	}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, search.URL.String(), nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; AssistenteParaiso/1.0)")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("OmniBees respondeu HTTP %d", resp.StatusCode)
+		return nil, nil, fmt.Errorf("OmniBees respondeu HTTP %d", resp.StatusCode)
 	}
 	if !strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "html") {
-		return nil, errors.New("resposta da OmniBees não é HTML")
+		return nil, nil, errors.New("resposta da OmniBees não é HTML")
 	}
 	page, err := io.ReadAll(io.LimitReader(resp.Body, (5<<20)+1))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(page) > 5<<20 {
-		return nil, errors.New("resposta da OmniBees maior que o limite de segurança")
+		return nil, nil, errors.New("resposta da OmniBees maior que o limite de segurança")
 	}
 	prices, err := ExtractPrices(string(page))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return prices, nil
+	availability, err := ExtractAvailability(string(page))
+	if err != nil {
+		return nil, nil, err
+	}
+	return prices, availability, nil
 }
 
 func ExtractPrices(page string) (map[string]int64, error) {
@@ -183,6 +187,35 @@ func ExtractPrices(page string) (map[string]int64, error) {
 		return nil, ErrNoPrices
 	}
 	return prices, nil
+}
+
+// ExtractAvailability reads only OmniBees' room-specific scarcity label. The
+// absence of room_left means there is no scarcity claim to show.
+func ExtractAvailability(page string) (map[string]string, error) {
+	root, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		return nil, err
+	}
+	notices := map[string]string{}
+	var visit func(*html.Node)
+	visit = func(n *html.Node) {
+		if n.Type == html.ElementNode && !hidden(n) {
+			name := strings.TrimSpace(attr(n, "data-room-name"))
+			if name != "" {
+				if label := findClass(n, "room_left"); label != nil && !hidden(label) {
+					text := strings.Join(strings.Fields(textContent(label)), " ")
+					if text != "" {
+						notices[normalize(name)] = text
+					}
+				}
+			}
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			visit(child)
+		}
+	}
+	visit(root)
+	return notices, nil
 }
 
 func attr(n *html.Node, key string) string {
@@ -292,6 +325,10 @@ func roomPrice(prices map[string]int64, sourceKey string) (int64, bool) {
 }
 
 func Format(s Search, prices map[string]int64) string {
+	return FormatWithAvailability(s, prices, nil)
+}
+
+func FormatWithAvailability(s Search, prices map[string]int64, availability map[string]string) string {
 	courtesy := 0
 	for _, age := range s.Ages {
 		if age <= 7 {
@@ -306,8 +343,12 @@ func Format(s Search, prices map[string]int64) string {
 		configuration += fmt.Sprintf(" + %02d cortesias infantis", courtesy)
 	}
 	lines := []string{}
-	for _, category := range Categories(s, prices) {
-		lines = append(lines, fmt.Sprintf("• %s: %s", category.Name, formatBRL(category.TotalCents)))
+	for _, category := range CategoriesWithAvailability(s, prices, availability) {
+		line := fmt.Sprintf("• %s: %s", category.Name, formatBRL(category.TotalCents))
+		if category.AvailabilityNotice != "" {
+			line += "\n  ⚠️ " + category.AvailabilityNotice
+		}
+		lines = append(lines, line)
 	}
 	if len(lines) == 0 {
 		lines = []string{"Nenhuma suíte disponível foi localizada."}
@@ -334,10 +375,11 @@ func formatBRL(cents int64) string {
 }
 
 type Category struct {
-	Key        string `json:"key"`
-	SourceKey  string `json:"source_key"`
-	Name       string `json:"name"`
-	TotalCents int64  `json:"total_cents"`
+	Key                string `json:"key"`
+	SourceKey          string `json:"source_key"`
+	Name               string `json:"name"`
+	TotalCents         int64  `json:"total_cents"`
+	AvailabilityNotice string `json:"availability_notice,omitempty"`
 }
 
 type Result struct {
@@ -348,6 +390,10 @@ type Result struct {
 // Categories selects the smallest available physical size in each commercial
 // category that can hold the requested occupancy.
 func Categories(s Search, prices map[string]int64) []Category {
+	return CategoriesWithAvailability(s, prices, nil)
+}
+
+func CategoriesWithAvailability(s Search, prices map[string]int64, availability map[string]string) []Category {
 	occupants := s.Adults + s.Children
 	available := map[string]Category{}
 	for rawName, cents := range prices {
@@ -357,6 +403,7 @@ func Categories(s Search, prices map[string]int64) []Category {
 		}
 		cents = (cents*int64(100-s.Discount) + 50) / 100
 		category.TotalCents = cents
+		category.AvailabilityNotice = strings.TrimSpace(availability[normalize(rawName)])
 		if current, exists := available[category.SourceKey]; !exists || cents < current.TotalCents {
 			available[category.SourceKey] = category
 		}

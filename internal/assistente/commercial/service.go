@@ -850,6 +850,9 @@ func categorySelectionPrompt(categories []omnibees.Category) string {
 	b.WriteString("Escolha uma categoria pelo número:\n")
 	for i, category := range categories {
 		fmt.Fprintf(&b, "%d — %s — %s\n", i+1, category.Name, formatBRL(category.TotalCents))
+		if category.AvailabilityNotice != "" {
+			fmt.Fprintf(&b, "   ⚠️ %s\n", category.AvailabilityNotice)
+		}
 	}
 	b.WriteString("\nOu envie *atendente* para falar com nossa equipe. Para encerrar, envie *sair*.")
 	return b.String()

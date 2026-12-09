@@ -727,3 +727,9 @@
 - O painel web exibe em qualquer etapa a ação **Encerrar e excluir da fila**, com confirmação; o comando `complete` remove o estado comercial local e o próximo snapshot retira o contato do KDS/funil.
 - Verificação: testes de `internal/chat`, `internal/assistente/commands`, `cmd/tino-modern`, painel web e Worker aprovados; painel publicado no projeto Pages `tino-control`; desktop 0.18.13 compilado e aberto.
 - Correção operacional posterior: o Pages novo havia sido publicado sem o Worker correspondente, portanto a API de produção antiga não registrava a ação `complete`. Worker `tino-control-api` publicado após `wrangler deploy --dry-run`, versão `40ec2dd2-d0b3-4ea1-b266-a807180ba86a`.
+# Etapa 47 — Aviso real de baixa disponibilidade OmniBees v0.18.14
+
+- O parser extrai exclusivamente o conteúdo visível de `span.room_left` dentro do bloco da acomodação correspondente.
+- O aviso validado acompanha a categoria e aparece tanto no orçamento formatado quanto na lista de escolha, cobrindo consultas iniciadas por texto e por link.
+- Ausência de `room_left` não produz urgência artificial; elementos ocultos são ignorados.
+- Validação ao vivo em 30/12/2026–03/01/2027 confirmou `Só existe 1 quarto disponível` na Suíte Superluxo; testes de OmniBees, comercial, app e WhatsApp aprovados.

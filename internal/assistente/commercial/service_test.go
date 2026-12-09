@@ -368,6 +368,13 @@ func TestMultiRoomCategoriesAreSelectedPerRoomBeforePreReservation(t *testing.T)
 	}
 }
 
+func TestCategorySelectionPromptIncludesVerifiedScarcityNotice(t *testing.T) {
+	text := categorySelectionPrompt([]omnibees.Category{{Name: "Suíte interna", TotalCents: 120000, AvailabilityNotice: "Resta apenas 1 quarto!"}})
+	if !strings.Contains(text, "⚠️ Resta apenas 1 quarto!") {
+		t.Fatalf("aviso ausente do atendimento: %s", text)
+	}
+}
+
 func TestAudioImmediatelyHandsOffAndPausesAutomation(t *testing.T) {
 	s := fixture(t, func(context.Context, string, string, string) (QuoteReply, error) { return QuoteReply{}, nil })
 	configure(t, s, Config{Mode: Public})

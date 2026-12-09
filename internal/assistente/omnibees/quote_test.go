@@ -79,6 +79,38 @@ func TestExtractAndFormat(t *testing.T) {
 	}
 }
 
+func TestExtractsRoomLeftAndIncludesItInQuoteAndCategory(t *testing.T) {
+	page := `<html>
+	<div data-room-name="Quarto Duplo">
+		<span class="room_left">Restam apenas 2 quartos!</span>
+		<span class="price-total-bold">R$ 1.234,56</span>
+	</div>
+	<div data-room-name="Quarto Triplo" hidden>
+		<span class="room_left">Texto oculto</span>
+		<span class="price-total-bold">R$ 1.400,00</span>
+	</div></html>`
+	prices, err := ExtractPrices(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	availability, err := ExtractAvailability(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if availability[normalize("Quarto Duplo")] != "Restam apenas 2 quartos!" || len(availability) != 1 {
+		t.Fatalf("avisos=%#v", availability)
+	}
+	s, _ := ParseLink(sampleURL, 0)
+	categories := CategoriesWithAvailability(s, prices, availability)
+	if len(categories) != 1 || categories[0].AvailabilityNotice != "Restam apenas 2 quartos!" {
+		t.Fatalf("categorias=%#v", categories)
+	}
+	text := FormatWithAvailability(s, prices, availability)
+	if !strings.Contains(text, "⚠️ Restam apenas 2 quartos!") {
+		t.Fatalf("orçamento sem escassez: %s", text)
+	}
+}
+
 func TestExtractAndFormatAllAvailableCategoryNameVariants(t *testing.T) {
 	page := `<html>
 	<div data-room-name="Suíte Super Luxo com Varanda e Vista para o Mar"><span class="price-total-bold">R$ 1.500,00</span></div>
