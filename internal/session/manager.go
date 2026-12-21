@@ -23,6 +23,10 @@ type Manager struct {
 	store  *sqlstore.Container
 	logger waLog.Logger
 	once   sync.Once
+	// connectMu serializes ConnectWithQR so a double click, the automatic
+	// reconnect at startup and a manual pairing never drive the same
+	// whatsmeow client at the same time.
+	connectMu sync.Mutex
 }
 
 func Open(ctx context.Context, dataDir, profile string, debug bool) (*Manager, error) {
@@ -71,6 +75,10 @@ func (m *Manager) Connect(ctx context.Context, showQR bool) error {
 // whenever WhatsApp rotates the pairing code, allowing CLI and GUI frontends to
 // render it without duplicating session logic.
 func (m *Manager) ConnectWithQR(ctx context.Context, showQR bool, onQR func(string) error) error {
+	if !m.connectMu.TryLock() {
+		return errors.New("conexão já em andamento; aguarde o pareamento atual terminar")
+	}
+	defer m.connectMu.Unlock()
 	if m.Client.Store.ID != nil {
 		if m.Client.IsLoggedIn() {
 			return nil
@@ -96,13 +104,28 @@ func (m *Manager) ConnectWithQR(ctx context.Context, showQR bool, onQR func(stri
 	if err := m.Client.Connect(); err != nil {
 		return fmt.Errorf("conectar para pareamento: %w", err)
 	}
+	lastEvent := ""
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case item, ok := <-qrChan:
 			if !ok {
+				// whatsmeow closes the channel right after the final item,
+				// which the switch below already handled. Reaching this
+				// point means the channel ended without a final item, or
+				// the pairing succeeded concurrently.
+				if m.Client.IsLoggedIn() || m.Client.Store.ID != nil {
+					return nil
+				}
+				if lastEvent != "" {
+					return fmt.Errorf("canal QR encerrado antes da autenticação (último evento: %s)", lastEvent)
+				}
 				return errors.New("canal QR encerrado antes da autenticação")
+			}
+			if item.Event != "code" {
+				lastEvent = item.Event
+				m.logger.Warnf("QR pairing event: %s", item.Event)
 			}
 			switch item.Event {
 			case "code":
@@ -125,11 +148,40 @@ func (m *Manager) ConnectWithQR(ctx context.Context, showQR bool, onQR func(stri
 			case "timeout":
 				return errors.New("QR expirou; execute login novamente")
 			default:
-				if item.Error != nil {
-					return fmt.Errorf("pareamento (%s): %w", item.Event, item.Error)
+				if err, final := pairingFailure(item); final {
+					return err
 				}
+				// Non-final events (for example passkey pairing steps the
+				// UI cannot confirm yet) keep the loop waiting for the
+				// next code or the final item.
 			}
 		}
+	}
+}
+
+// pairingFailure translates a whatsmeow QR channel item into the error the
+// operator should see. The second result reports whether the item ends the
+// pairing: whatsmeow emits one final item and then closes the channel, and
+// several final items carry no Error, so treating only items with an Error
+// as failures used to discard the real cause and surface a generic
+// "canal QR encerrado" on the next read.
+func pairingFailure(item whatsmeow.QRChannelItem) (error, bool) {
+	switch item.Event {
+	case "err-unexpected-state":
+		// Connected, ConnectFailure, LoggedOut or TemporaryBan arrived
+		// while pairing, so WhatsApp tore the pairing down.
+		return errors.New("o WhatsApp encerrou o pareamento antes da autenticação (sessão desconectada, falha de conexão ou restrição temporária da conta); use 'Gerar novo QR Code' e tente novamente"), true
+	case "err-client-outdated":
+		return errors.New("o WhatsApp recusou o pareamento porque o cliente está desatualizado; atualize o Tino e tente novamente"), true
+	case "err-scanned-without-multidevice":
+		return errors.New("o QR foi escaneado sem o modo multidispositivo; abra 'Dispositivos conectados' no celular e tente novamente"), true
+	case "passkey-request", "passkey-confirmation":
+		return nil, false
+	default:
+		if item.Error != nil {
+			return fmt.Errorf("pareamento (%s): %w", item.Event, item.Error), true
+		}
+		return fmt.Errorf("pareamento encerrado pelo WhatsApp (%s); use 'Gerar novo QR Code' e tente novamente", item.Event), true
 	}
 }
 
