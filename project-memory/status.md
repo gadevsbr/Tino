@@ -1,5 +1,12 @@
 # Estado
 
+## Etapa 81 - Cliente WhatsApp desatualizado v0.18.16
+
+- Evidencia real: na v0.18.15 o pareamento foi recusado e a mensagem nova nomeou a causa, `err-client-outdated` (405). O whatsmeow estava em versao de 25/09/2026.
+- Correcao: whatsmeow atualizado para 21/12/2026 e `refreshWAVersion` em `internal/session/manager.go` busca a versao atual do WhatsApp Web antes de cada conexao, adotando-a quando mais nova que a embutida; falha na busca mantem a versao embutida. Isso evita o 405 voltar quando a biblioteca envelhecer.
+- Release v0.18.16 publicada em 21/12/2026 pelo workflow de release: https://github.com/gadevsbr/Tino/releases/tag/v0.18.16, commit `e90b08e`, Latest, assets `Tino.exe`, `tino-cli-windows-amd64.exe` e `Tino.exe.sha256`. SHA-256 do `Tino.exe` conferido apos download: `EFCAEB9FC492499745983D915A8B33EBB6AB75C8888BA63619674A277A6D255C`.
+- Pendente: validar o pareamento real na v0.18.16.
+
 ## Etapa 80 - Causa do erro de pareamento QR v0.18.15
 
 - Diagnostico: `ConnectWithQR` so tratava `code`, `success` e `timeout`; eventos finais do whatsmeow sem erro anexado (`err-unexpected-state`, `err-client-outdated`, `err-scanned-without-multidevice`) eram engolidos e viravam apenas "canal QR encerrado antes da autenticacao", sem a causa.
