@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.18.15
+  VERSION: 0.18.16
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção do pareamento QR: eventos finais do whatsmeow sem erro anexado (sessão desconectada/falha de conexão/restrição temporária, cliente desatualizado, escaneado sem multidispositivo) não são mais engolidos. Antes eles viravam apenas "canal QR encerrado antes da autenticação"; agora o Tino mostra a causa e o próximo passo. Também trava pareamento duplicado por clique duplo/reconexão simultânea.
+          Correção do pareamento recusado por cliente desatualizado: whatsmeow atualizado para a versão de 21/12/2026 e, antes de cada conexão, o Tino busca a versão atual do WhatsApp Web e a adota quando é mais nova que a embutida na biblioteca. Isso evita o erro 405 (err-client-outdated) voltar quando a biblioteca envelhecer.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
