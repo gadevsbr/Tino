@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/skip2/go-qrcode"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	waLog "go.mau.fi/whatsmeow/util/log"
 	_ "modernc.org/sqlite"
@@ -71,6 +73,26 @@ func (m *Manager) Connect(ctx context.Context, showQR bool) error {
 	})
 }
 
+// refreshWAVersion asks WhatsApp Web for its current client version and
+// adopts it when newer than the one compiled into whatsmeow. WhatsApp
+// rejects pairing and reconnects from stale versions with a 405
+// (err-client-outdated), which is exactly what a months-old library build
+// hits; fetching the live version first keeps an old Tino build pairable.
+// Best effort: any failure keeps the compiled-in version.
+func (m *Manager) refreshWAVersion(ctx context.Context) {
+	fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	latest, err := whatsmeow.GetLatestVersion(fetchCtx, &http.Client{Timeout: 10 * time.Second})
+	if err != nil {
+		m.logger.Warnf("não foi possível buscar a versão atual do WhatsApp Web: %v", err)
+		return
+	}
+	if latest != nil && store.GetWAVersion().LessThan(*latest) {
+		m.logger.Infof("atualizando versão do cliente WhatsApp Web: %s -> %s", store.GetWAVersion(), *latest)
+		store.SetWAVersion(*latest)
+	}
+}
+
 // ConnectWithQR connects a persisted session or pairs a new one. onQR is called
 // whenever WhatsApp rotates the pairing code, allowing CLI and GUI frontends to
 // render it without duplicating session logic.
@@ -79,6 +101,7 @@ func (m *Manager) ConnectWithQR(ctx context.Context, showQR bool, onQR func(stri
 		return errors.New("conexão já em andamento; aguarde o pareamento atual terminar")
 	}
 	defer m.connectMu.Unlock()
+	m.refreshWAVersion(ctx)
 	if m.Client.Store.ID != nil {
 		if m.Client.IsLoggedIn() {
 			return nil
