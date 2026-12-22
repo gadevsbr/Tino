@@ -1,5 +1,12 @@
 # Estado
 
+## Etapa 80 - Causa do erro de pareamento QR v0.18.15
+
+- Diagnostico: `ConnectWithQR` so tratava `code`, `success` e `timeout`; eventos finais do whatsmeow sem erro anexado (`err-unexpected-state`, `err-client-outdated`, `err-scanned-without-multidevice`) eram engolidos e viravam apenas "canal QR encerrado antes da autenticacao", sem a causa.
+- Correcao: cada evento final vira erro proprio com o proximo passo (gerar novo QR, atualizar o Tino ou ativar multidispositivo), passkey continua nao-final, evento desconhecido e nomeado, canal fechado apos autenticacao retorna sucesso e pareamento duplicado e travado por mutex. Testes de regressao em `internal/session/manager_test.go`.
+- Release v0.18.15 publicada em 21/12/2026 pelo novo workflow `.github/workflows/release.yml` (GitHub Actions, windows-latest, script oficial `scripts/build.ps1`): https://github.com/gadevsbr/Tino/releases/tag/v0.18.15, commit `adaed8b`, assets `Tino.exe`, `tino-cli-windows-amd64.exe` e `Tino.exe.sha256`, marcada Latest para o auto-update. SHA-256 do `Tino.exe` conferido apos download: `F467F4B2E0B47D67F220A1832E0AEDAB4D8DF02FE776A55AF7F7F1DCB5D90DD0`.
+- Versoes alinhadas em 0.18.15 (`package.json`, `wails.json`, README). Nao validado ainda em uso real: se o pareamento falhar de novo, a mensagem nova diz a causa; registrar aqui qual evento apareceu.
+
 ## Etapa 79 - Groq e Cloudflare cooperativos v0.18.4
 
 - O provedor Groq voltou ao atendimento atual sem substituir a IA Cloudflare. Cloudflare prioriza interpretacao estruturada e Groq assume quando ela falha; Groq prioriza redacao natural e Cloudflare funciona como fallback.
