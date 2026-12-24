@@ -42,6 +42,7 @@ type App struct {
 	flowHandler  uint32
 	mu           sync.Mutex
 	hotelMu      sync.Mutex
+	updateMu     sync.Mutex
 	hotel        *hotelRuntime
 	eventsReady  bool
 	botError     string
@@ -99,28 +100,60 @@ func (a *App) startup(ctx context.Context) {
 	if a.mgr.Client.Store.ID != nil && !a.mgr.Client.IsLoggedIn() {
 		go a.connectPersistedSession()
 	}
-	go a.checkForUpdate()
+	go a.updateLoop()
+}
+
+// updateLoop checks at startup and then every 6 hours, so a Tino left open
+// across a release still updates without needing a restart.
+func (a *App) updateLoop() {
+	a.checkForUpdate()
+	ticker := time.NewTicker(6 * time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-ticker.C:
+			a.checkForUpdate()
+		}
+	}
 }
 
 func (a *App) checkForUpdate() {
+	if _, err := a.runUpdateCheck(); err != nil {
+		a.emitActivity("Atualização", err.Error(), "error")
+	}
+}
+
+// CheckForUpdate is the manual "Buscar atualização" button: same flow as the
+// automatic check, but it always answers what happened.
+func (a *App) CheckForUpdate() (string, error) {
+	return a.runUpdateCheck()
+}
+
+func (a *App) runUpdateCheck() (string, error) {
+	a.updateMu.Lock()
+	defer a.updateMu.Unlock()
 	executable, err := os.Executable()
 	if err != nil {
-		return
+		return "", err
 	}
 	downloaded, next, err := downloadUpdate(a.ctx, &http.Client{Timeout: 5 * time.Minute}, releaseAPI, a.version, filepath.Join(a.cfg.DataDir, "updates"))
 	if err != nil {
-		a.emitActivity("Atualização", err.Error(), "error")
-		return
+		return "", err
 	}
 	if downloaded == "" {
-		return
+		return "Você já está na versão mais recente (" + a.version + ")", nil
 	}
 	a.emitActivity("Atualização", "Instalando "+next+" e reiniciando o Tino", "info")
 	if err = launchUpdateHelper(downloaded, executable); err != nil {
-		a.emitActivity("Atualização", err.Error(), "error")
-		return
+		return "", err
 	}
-	wailsRuntime.Quit(a.ctx)
+	go func() {
+		time.Sleep(800 * time.Millisecond)
+		wailsRuntime.Quit(a.ctx)
+	}()
+	return "Atualização " + next + " baixada; o Tino vai reiniciar para instalar", nil
 }
 
 func (a *App) connectPersistedSession() {

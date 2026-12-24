@@ -10,7 +10,7 @@ import {
 import {
   ChooseCSV, ChooseWorkspace, Connect, ExportAudit, GetCapabilities, GetFlow,
   GetMessages, GetStatus, ListChats, ResetSession, RunBatch, SaveCapabilities,
-  GetAccounts, ConnectAccount, ResetAccountSession, SetAccountEnabled,
+  GetAccounts, ConnectAccount, ResetAccountSession, SetAccountEnabled, CheckForUpdate,
   SaveFlow, SendMessage, SendAttachment, StartFlow, TestFlow, GetAIStatus, ConfigureAI, ConfigureGroq, TestAI, SuggestAIReply, PreviewCommercialAI,
   GetControlPanel, LoginControlPanel, DisconnectControlPanel, OpenControlPanel
   , ExportOperationalPDF, FinanceDashboard, GetReceiptPreview, ListAdvances,
@@ -75,7 +75,7 @@ export default function App() {
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><MessageCircle/><ShieldCheck/></div><div><strong>TINO</strong><span>Comunicação inteligente</span></div></div>
       <nav>{nav.map(([id, label, Icon]) => <button key={id} className={page === id ? 'active' : ''} onClick={() => setPage(id)}><Icon/><span>{label}</span>{page === id && <ChevronRight className="nav-chevron"/>}</button>)}</nav>
-      <div className="sidebar-foot"><div className="privacy"><FileLock2/><div><b>Dados protegidos</b><span>Armazenados neste computador</span></div></div><span className="version">Tino {status.version}</span></div>
+      <div className="sidebar-foot"><div className="privacy"><FileLock2/><div><b>Dados protegidos</b><span>Armazenados neste computador</span></div></div><span className="version">Tino {status.version}</span><button className="ghost" disabled={busy==='update'} onClick={async()=>{setBusy('update');try{notify(await CheckForUpdate())}catch(e){notify(String(e),'error')}finally{setBusy('')}}}>{busy==='update'?<LoaderCircle className="spin"/>:<RefreshCw/>}Buscar atualização</button></div>
     </aside>
     <main>
       <header className="topbar"><div><span className="eyebrow">CENTRAL DE COMUNICAÇÃO</span><h1>{active?.[1]}</h1></div><div className="top-actions"><button className="icon-button" title="Ajuda"><CircleHelp/></button><StatusPill status={status}/></div></header>

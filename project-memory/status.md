@@ -1,5 +1,11 @@
 # Estado
 
+## Etapa 83 - Botão Buscar atualização v0.19.2
+
+- A checagem automática só rodava na abertura; com o Tino aberto desde antes da release, ele nunca procurava atualização. Agora checa na abertura e a cada 6 horas, e há botão "Buscar atualização" no rodapé da barra lateral, que sempre responde o resultado (já está na mais recente, baixando/instalando ou o erro).
+- Download verificado ao vivo contra o GitHub a partir da v0.18.16: baixa a release Latest e valida o SHA-256.
+
+
 ## Etapa 82 - Dois WhatsApps, fatia 1: contas e sessões v0.19.1
 
 - Desenho aprovado em 23/12/2026: Comercial só atendimento, Operação todo o resto, mesmo banco operacional compartilhado, permissões por conta na UI. Decisões: sessão atual migra para a Operação, desconhecido na Operação recebe silêncio, aprovação continua no Comercial e a Operação recebe só cópia informativa da solicitação.
