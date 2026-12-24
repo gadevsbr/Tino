@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.21.2
+  VERSION: 0.21.3
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção: a leitura do painel UH falhava com invalid_mode porque o robô do Bitz não aceitava o modo novo de leitura. O teste de acesso já validava; agora a leitura também entra.
+          Correção da leitura do painel UH: contadores certos, status também reconhecido pela classe do ícone e diagnóstico na tela (contagem por status e texto de um card) para validar a leitura.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
