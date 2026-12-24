@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.20.1
+  VERSION: 0.20.2
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Na tela Contas do WhatsApp, escolha de qual conta as conversas aparecem ao abrir a home do app: Automático (Comercial quando pareada, senão Operação), Comercial ou Operação. A preferência fica salva e o seletor da tela de Conversas continua trocando na hora.
+          Correção: operador conversando normalmente no número Comercial recebia a recusa de permissão de comandos. Agora a recusa só aparece quando o texto é um comando interno reconhecido; conversa normal fica em silêncio.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
