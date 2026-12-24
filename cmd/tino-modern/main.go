@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/gadevsbr/tino/internal/accounts"
 	"github.com/gadevsbr/tino/internal/capability"
 	"github.com/gadevsbr/tino/internal/chat"
 	"github.com/gadevsbr/tino/internal/config"
@@ -47,20 +48,38 @@ func main() {
 		fatal(err)
 	}
 	ctx := context.Background()
-	mgr, err := session.Open(ctx, cfg.DataDir, cfg.Profile, false)
+	registry, err := accounts.Open(filepath.Join(cfg.DataDir, "whatsapp-accounts.json"))
 	if err != nil {
 		fatal(err)
 	}
+	// The already paired number becomes the Operação account, without a new
+	// QR scan; Comercial starts empty and pairs a new number from the UI.
+	if _, err := session.MigrateProfileSession(cfg.DataDir, cfg.Profile, accounts.Operacao); err != nil {
+		fatal(err)
+	}
+	mgrs := map[string]*session.Manager{}
+	for _, account := range registry.List() {
+		mgr, err := session.Open(ctx, cfg.DataDir, account.ID, false)
+		if err != nil {
+			fatal(err)
+		}
+		mgrs[account.ID] = mgr
+		if mgr.Client.Store.ID != nil {
+			_ = registry.SetPhone(account.ID, mgr.Client.Store.ID.User)
+		}
+	}
 	chatStore, err := chat.Open(filepath.Join(cfg.DataDir, "chats-"+cfg.Profile+".db"))
 	if err != nil {
-		_ = mgr.Close()
+		for _, mgr := range mgrs {
+			_ = mgr.Close()
+		}
 		fatal(err)
 	}
 	flowDef, err := flow.LoadDefinition(cfg.Flow.RulesFile)
 	if err != nil {
 		flowDef = flow.Definition{DefaultReply: "Obrigado pela mensagem. Em breve continuaremos o atendimento."}
 	}
-	app := NewApp(cfg, mgr, chatStore, capability.NewStore(filepath.Join(cfg.DataDir, "capabilities.json")), flowDef, version)
+	app := NewApp(cfg, mgrs, registry, chatStore, capability.NewStore(filepath.Join(cfg.DataDir, "capabilities.json")), flowDef, version)
 	err = wails.Run(&options.App{
 		Title:            "Tino • Central de Comunicação",
 		Width:            1366,

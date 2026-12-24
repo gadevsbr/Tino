@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gadevsbr/tino/internal/accounts"
 	"github.com/gadevsbr/tino/internal/audit"
 	"github.com/gadevsbr/tino/internal/batch"
 	"github.com/gadevsbr/tino/internal/capability"
@@ -19,7 +20,6 @@ import (
 	"github.com/gadevsbr/tino/internal/config"
 	"github.com/gadevsbr/tino/internal/flow"
 	"github.com/gadevsbr/tino/internal/session"
-	"github.com/skip2/go-qrcode"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"go.mau.fi/whatsmeow"
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
@@ -32,6 +32,8 @@ type App struct {
 	ctx          context.Context
 	cfg          config.Config
 	mgr          *session.Manager
+	mgrs         map[string]*session.Manager
+	accounts     *accounts.Registry
 	chats        *chat.Store
 	capabilities *capability.Store
 	flowDef      flow.Definition
@@ -77,8 +79,8 @@ type BatchRequest struct {
 	ConfirmConsent bool
 }
 
-func NewApp(cfg config.Config, mgr *session.Manager, chats *chat.Store, capabilities *capability.Store, def flow.Definition, version string) *App {
-	app := &App{cfg: cfg, mgr: mgr, chats: chats, capabilities: capabilities, flowDef: def, version: version}
+func NewApp(cfg config.Config, mgrs map[string]*session.Manager, registry *accounts.Registry, chats *chat.Store, capabilities *capability.Store, def flow.Definition, version string) *App {
+	app := &App{cfg: cfg, mgr: mgrs[accounts.Operacao], mgrs: mgrs, accounts: registry, chats: chats, capabilities: capabilities, flowDef: def, version: version}
 	// Initialize capabilities store to ensure file is created on first run
 	_, _ = capabilities.Load()
 	return app
@@ -138,7 +140,9 @@ func (a *App) shutdown(context.Context) {
 	a.hotel = nil
 	a.hotelMu.Unlock()
 	_ = a.chats.Close()
-	_ = a.mgr.Close()
+	for _, mgr := range a.mgrs {
+		_ = mgr.Close()
+	}
 }
 
 func (a *App) GetStatus() StatusDTO {
@@ -165,39 +169,11 @@ func (a *App) GetStatus() StatusDTO {
 }
 
 func (a *App) Connect() error {
-	a.emitActivity("Conexão", "Iniciando conexão com o WhatsApp", "info")
-	err := a.mgr.ConnectWithQR(a.ctx, true, func(content string) error {
-		png, err := qrcode.Encode(content, qrcode.Medium, 420)
-		if err != nil {
-			return err
-		}
-		wailsRuntime.EventsEmit(a.ctx, "pairing:qr", "data:image/png;base64,"+base64.StdEncoding.EncodeToString(png))
-		return nil
-	})
-	if err != nil {
-		a.emitActivity("Conexão", err.Error(), "error")
-		a.emitStatus()
-		return err
-	}
-	a.emitActivity("Conexão", "Conta autenticada com sucesso", "success")
-	a.emitStatus()
-	return nil
+	return a.ConnectAccount(accounts.Operacao)
 }
 
 func (a *App) ResetSession() error {
-	if err := a.mgr.ResetLocalSession(a.ctx); err != nil {
-		return err
-	}
-	a.mgr.Client.AddEventHandler(a.handleEvent)
-	if err := a.restartHotelRuntime(); err != nil {
-		return fmt.Errorf("reiniciar motor operacional: %w", err)
-	}
-	a.mu.Lock()
-	a.flowStarted = false
-	a.mu.Unlock()
-	a.emitActivity("Sessão", "Credenciais locais removidas; histórico preservado", "info")
-	a.emitStatus()
-	return nil
+	return a.ResetAccountSession(accounts.Operacao)
 }
 
 func (a *App) ListChats(search string) ([]ConversationDTO, error) {

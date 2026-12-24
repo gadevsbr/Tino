@@ -31,6 +31,38 @@ type Manager struct {
 	connectMu sync.Mutex
 }
 
+// MigrateProfileSession renames the legacy single-account session file
+// (sessions/<profile>.db) to the account session file
+// (sessions/<accountID>.db), including WAL sidecars, so the already paired
+// number keeps working without a new QR scan. It is a no-op when the account
+// file already exists or there is no legacy file. Returns whether it moved.
+func MigrateProfileSession(dataDir, profile, accountID string) (bool, error) {
+	if profile == accountID {
+		return false, nil
+	}
+	dir := filepath.Join(dataDir, "sessions")
+	target := filepath.Join(dir, accountID+".db")
+	if _, err := os.Stat(target); err == nil {
+		return false, nil
+	}
+	source := filepath.Join(dir, profile+".db")
+	if _, err := os.Stat(source); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		from, to := source+suffix, target+suffix
+		if _, err := os.Stat(from); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err := os.Rename(from, to); err != nil {
+			return false, fmt.Errorf("migrar sessão %s para %s: %w", profile, accountID, err)
+		}
+	}
+	return true, nil
+}
+
 func Open(ctx context.Context, dataDir, profile string, debug bool) (*Manager, error) {
 	if strings.ContainsAny(profile, `\\/:*?"<>|`) || profile == "." || profile == ".." {
 		return nil, errors.New("nome de perfil inválido")

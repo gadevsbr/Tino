@@ -1,11 +1,12 @@
 # Estado
 
-## Etapa 82 - Dois WhatsApps, fatia 1: contas e sessões v0.19.0
+## Etapa 82 - Dois WhatsApps, fatia 1: contas e sessões v0.19.1
 
 - Desenho aprovado em 23/12/2026: Comercial só atendimento, Operação todo o resto, mesmo banco operacional compartilhado, permissões por conta na UI. Decisões: sessão atual migra para a Operação, desconhecido na Operação recebe silêncio, aprovação continua no Comercial e a Operação recebe só cópia informativa da solicitação.
 - Fatia 1 entregue: `internal/accounts` (registro persistido em `whatsapp-accounts.json`, presets de permissão, auditoria de mudanças, mesmo número nas duas contas recusado), dois `session.Manager` com arquivos isolados (`sessions/comercial.db`, `sessions/operacao.db`), migração automática da sessão legada para a Operação sem reparear, status/QR/conectar/resetar/ligar-desligar por conta no backend e cartões das contas em Central de recursos > Contas do WhatsApp.
 - Comportamento atual preservado: Operação é a conta principal do motor hoteleiro; Comercial nasce desligada, só conecta quando o operador pede e ainda não processa mensagens. Roteamento por permissão, `account_id` nas origens e toggles de permissão na UI são as fatias 2 e 3.
 - Testes: `internal/accounts`, `internal/session` (migração) e `cmd/tino-modern` verdes; frontend compila.
+- A v0.19.0 saiu sem o código da fatia (o envio subiu só o registro); republicada como v0.19.1 com o código conferido arquivo por arquivo na branch e no executável.
 
 ## Etapa 81 - Cliente WhatsApp desatualizado v0.18.16
 

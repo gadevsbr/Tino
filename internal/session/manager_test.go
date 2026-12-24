@@ -2,6 +2,8 @@ package session
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -50,5 +52,39 @@ func TestPairingFailureUnknownEventIsFinal(t *testing.T) {
 	err, final := pairingFailure(whatsmeow.QRChannelItem{Event: "err-something-new"})
 	if !final || err == nil || !strings.Contains(err.Error(), "err-something-new") {
 		t.Fatalf("expected final error naming the event, got final=%v err=%v", final, err)
+	}
+}
+
+func TestMigrateProfileSession(t *testing.T) {
+	dir := t.TempDir()
+	sessions := filepath.Join(dir, "sessions")
+	if err := os.MkdirAll(sessions, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"default.db", "default.db-wal"} {
+		if err := os.WriteFile(filepath.Join(sessions, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moved, err := MigrateProfileSession(dir, "default", "operacao")
+	if err != nil || !moved {
+		t.Fatalf("migração falhou: moved=%v err=%v", moved, err)
+	}
+	for _, name := range []string{"operacao.db", "operacao.db-wal"} {
+		if _, err := os.Stat(filepath.Join(sessions, name)); err != nil {
+			t.Fatalf("arquivo migrado ausente: %s", name)
+		}
+	}
+	// Second run is a no-op and never overwrites the account session.
+	if err := os.WriteFile(filepath.Join(sessions, "default.db"), []byte("y"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	moved, err = MigrateProfileSession(dir, "default", "operacao")
+	if err != nil || moved {
+		t.Fatalf("segunda migração devia ser no-op: moved=%v err=%v", moved, err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(sessions, "operacao.db"))
+	if string(raw) != "x" {
+		t.Fatal("sessão da conta foi sobrescrita")
 	}
 }

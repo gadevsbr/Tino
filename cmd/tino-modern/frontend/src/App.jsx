@@ -10,6 +10,7 @@ import {
 import {
   ChooseCSV, ChooseWorkspace, Connect, ExportAudit, GetCapabilities, GetFlow,
   GetMessages, GetStatus, ListChats, ResetSession, RunBatch, SaveCapabilities,
+  GetAccounts, ConnectAccount, ResetAccountSession, SetAccountEnabled,
   SaveFlow, SendMessage, SendAttachment, StartFlow, TestFlow, GetAIStatus, ConfigureAI, ConfigureGroq, TestAI, SuggestAIReply, PreviewCommercialAI,
   GetControlPanel, LoginControlPanel, DisconnectControlPanel, OpenControlPanel
   , ExportOperationalPDF, FinanceDashboard, GetReceiptPreview, ListAdvances,
@@ -36,7 +37,8 @@ const emptyStatus = { authenticated: false, sessionSaved: false, text: 'Carregan
 export default function App() {
   const [page, setPage] = useState('conversations')
   const [status, setStatus] = useState(emptyStatus)
-  const [qr, setQR] = useState('')
+  const [qr, setQR] = useState({ accountId: 'operacao', qr: '' })
+  const [accounts, setAccounts] = useState([])
   const [busy, setBusy] = useState('')
   const [toast, setToast] = useState(null)
   const [activities, setActivities] = useState([])
@@ -53,18 +55,19 @@ export default function App() {
   const refreshStatus = async () => setStatus(await GetStatus())
 
   useEffect(() => {
-    refreshStatus()
+    refreshStatus(); GetAccounts().then(setAccounts).catch(()=>{})
     const offStatus = EventsOn('session:status', setStatus)
-    const offQR = EventsOn('pairing:qr', setQR)
+    const offAccounts = EventsOn('accounts:changed', setAccounts)
+    const offQR = EventsOn('pairing:qr', value => setQR(typeof value === 'string' ? { accountId: 'operacao', qr: value } : value))
     const offActivity = EventsOn('activity', item => setActivities(old => [item, ...old].slice(0, 150)))
-    return () => { offStatus(); offQR(); offActivity() }
+    return () => { offStatus(); offAccounts(); offQR(); offActivity() }
   }, [])
 
   const connect = () => run('connect', Connect).catch(() => {})
   const reset = async () => {
     if (!window.confirm('Remover a sessão local e gerar um novo QR Code? O histórico será preservado.')) return
     await run('reset', ResetSession, 'Sessão local removida')
-    setQR(''); connect()
+    setQR({ accountId: 'operacao', qr: '' }); connect()
   }
 
   const active = nav.find(x => x[0] === page)
@@ -78,14 +81,14 @@ export default function App() {
       <header className="topbar"><div><span className="eyebrow">CENTRAL DE COMUNICAÇÃO</span><h1>{active?.[1]}</h1></div><div className="top-actions"><button className="icon-button" title="Ajuda"><CircleHelp/></button><StatusPill status={status}/></div></header>
       <div className="content">
         {status.botText && <div className="info-strip"><Bot/><span>{status.botText}</span></div>}
-        {page === 'conversations' && <Conversations status={status} qr={qr} busy={busy} connect={connect} reset={reset} refreshStatus={refreshStatus} notify={notify}/>} 
-        {page === 'contacts' && <Contacts busy={busy} run={run} notify={notify}/>} 
+        {page === 'conversations' && <Conversations status={status} qr={qr} busy={busy} connect={connect} reset={reset} refreshStatus={refreshStatus} notify={notify}/>}
+        {page === 'contacts' && <Contacts busy={busy} run={run} notify={notify}/>}
         {page === 'operations' && <OperationsPage notify={notify}/>}
         {page === 'assistant' && <AssistantOps notify={notify}/>}
         {page === 'bitz' && <BitzSettings notify={notify}/>}
-        {page === 'flow' && <FlowPage busy={busy} run={run} notify={notify}/>} 
-        {page === 'capabilities' && <Capabilities notify={notify}/>} 
-        {page === 'activity' && <ActivityPage items={activities}/>} 
+        {page === 'flow' && <FlowPage busy={busy} run={run} notify={notify}/>}
+        {page === 'capabilities' && <Capabilities notify={notify} accounts={accounts} setAccounts={setAccounts} qr={qr}/> }
+        {page === 'activity' && <ActivityPage items={activities}/>}
       </div>
     </main>
     {toast && <div className={`toast ${toast.tone}`}><span>{toast.tone === 'error' ? <X/> : <Check/>}</span>{toast.message}</div>}
@@ -96,7 +99,8 @@ function StatusPill({ status }) {
   return <div className={`status-pill ${status.authenticated ? 'online' : status.sessionSaved ? 'warning' : ''}`}><span className="dot"/><div><b>{status.text}</b><small>Perfil {status.profile}</small></div></div>
 }
 
-function Conversations({ status, qr, busy, connect, reset, refreshStatus, notify }) {
+function Conversations({ status, qr: qrEvent, busy, connect, reset, refreshStatus, notify }) {
+  const qr = qrEvent?.accountId === 'operacao' ? qrEvent.qr : ''
   if (!status.authenticated) return <div className="pairing-grid">
     <section className="hero-card"><div className="hero-icon"><MessageCircle/></div><span className="section-kicker">PRIMEIRO ACESSO</span><h2>Conecte seu WhatsApp</h2><p>Vincule sua conta com segurança. Depois da autenticação, suas conversas aparecem neste mesmo espaço.</p>
       <div className="steps">{['Clique em conectar', 'Abra o WhatsApp no celular', 'Acesse Dispositivos conectados', 'Escaneie o código ao lado'].map((x,i)=><div className="step" key={x}><span>{i+1}</span><p>{x}</p></div>)}</div>
@@ -230,7 +234,7 @@ function FlowPage({ busy, run, notify }) {
       <aside className="flow-side"><section className="panel"><h3>Resposta padrão</h3><p>Usada quando nenhuma regra corresponde.</p><textarea value={def.DefaultReply} onChange={e=>setDef({...def,DefaultReply:e.target.value})}/></section><section className="panel simulator"><span className="section-kicker">SIMULADOR</span><h3>Teste antes de ativar</h3><textarea value={test} onChange={e=>setTest(e.target.value)} placeholder="Digite como se fosse o cliente..."/><button className="secondary wide" onClick={simulate}>Simular resposta</button>{result&&<div className="test-result"><Bot/><p>{result}</p></div>}</section></aside></div></div>
 }
 
-function Capabilities({ notify }) {
+function Capabilities({ notify, accounts, setAccounts, qr }) {
   const [cfg,setCfg]=useState(null),[tab,setTab]=useState('modules'),[error,setError]=useState(''),[operator,setOperator]=useState('')
   useEffect(()=>{GetCapabilities().then(value=>setCfg(normalizeCapabilities(value))).catch(err=>setError(String(err)))},[])
   if(error)return <section className="panel error-state"><div className="panel-icon"><X/></div><h3>Não foi possível carregar os recursos</h3><p>{error}</p><button className="secondary" onClick={()=>{setError('');GetCapabilities().then(value=>setCfg(normalizeCapabilities(value))).catch(err=>setError(String(err)))}}><RefreshCw/>Tentar novamente</button></section>
@@ -241,13 +245,42 @@ function Capabilities({ notify }) {
   const addOperator=()=>{const phone=operator.replace(/\D/g,'');if(!phone)return notify('Informe o telefone com DDI','error');if(cfg.operators.includes(phone))return notify('Este operador já está cadastrado','error');save({...cfg,operators:[...cfg.operators,phone]});setOperator('')}
   const removeOperator=phone=>save({...cfg,operators:cfg.operators.filter(x=>x!==phone)})
   return <div className="stack"><div className="page-intro"><div><span className="section-kicker">GOVERNANÇA</span><h2>Central de recursos e permissões</h2><p>Controle o que está ativo, quais perfis podem usar cada função e quais arquivos ficam dentro do escopo autorizado.</p></div></div>
-    <div className="segmented"><button className={tab==='ai'?'active':''} onClick={()=>setTab('ai')}>Inteligência Artificial</button><button className={tab==='panel'?'active':''} onClick={()=>setTab('panel')}>Painel web</button><button className={tab==='modules'?'active':''} onClick={()=>setTab('modules')}>Recursos</button><button className={tab==='operators'?'active':''} onClick={()=>setTab('operators')}>Operadores do WhatsApp</button><button className={tab==='roles'?'active':''} onClick={()=>setTab('roles')}>Perfis e privilégios</button><button className={tab==='files'?'active':''} onClick={()=>setTab('files')}>Arquivos</button></div>
+    <div className="segmented"><button className={tab==='whatsapp'?'active':''} onClick={()=>setTab('whatsapp')}>Contas do WhatsApp</button><button className={tab==='ai'?'active':''} onClick={()=>setTab('ai')}>Inteligência Artificial</button><button className={tab==='panel'?'active':''} onClick={()=>setTab('panel')}>Painel web</button><button className={tab==='modules'?'active':''} onClick={()=>setTab('modules')}>Recursos</button><button className={tab==='operators'?'active':''} onClick={()=>setTab('operators')}>Operadores do WhatsApp</button><button className={tab==='roles'?'active':''} onClick={()=>setTab('roles')}>Perfis e privilégios</button><button className={tab==='files'?'active':''} onClick={()=>setTab('files')}>Arquivos</button></div>
+    {tab==='whatsapp'&&<AccountsPanel notify={notify} accounts={accounts} setAccounts={setAccounts} qr={qr}/>}
     {tab==='ai'&&<AISettings notify={notify}/>}
     {tab==='panel'&&<ControlPanelSettings notify={notify}/>}
     {tab==='modules'&&<div className="module-groups">{['Tino','Plataforma','Assistente Paraíso'].map(cat=><section key={cat}><div className="section-title"><div><h3>{cat}</h3><span>{cat==='Assistente Paraíso'?'Operação integrada ao Tino':'Disponíveis nesta versão'}</span></div></div><div className="module-grid">{cfg.modules.filter(m=>m.category===cat).map(m=><article className={`module-card ${!m.available?'planned':''}`} key={m.id}><div className="module-top"><div className="panel-icon small"><Workflow/></div><span className={`tag ${m.available?'ready':'planned'}`}>{m.available?'Disponível':'Planejado'}</span></div><h4>{m.name}</h4><p>{m.description}</p><button className={`switch ${m.enabled?'on':''}`} disabled={!m.available} onClick={()=>toggle(m.id)} aria-label={`Ativar ${m.name}`}><span/></button></article>)}</div></section>)}</div>}
     {tab==='roles'&&<div className="role-grid">{cfg.roles.map(role=><section className="panel" key={role.id}><div className="role-title"><span className="avatar"><ShieldCheck/></span><div><h3>{role.name}</h3><p>{role.modules.length} recursos permitidos</p></div></div><div className="permission-list">{cfg.modules.filter(m=>m.available).map(m=><label key={m.id}><input type="checkbox" checked={role.modules.includes(m.id)} onChange={e=>{const roles=cfg.roles.map(r=>r.id!==role.id?r:{...r,modules:e.target.checked?[...r.modules,m.id]:r.modules.filter(x=>x!==m.id)});save({...cfg,roles})}}/><span>{m.name}</span></label>)}</div></section>)}</div>}
     {tab==='operators'&&<section className="panel file-access"><div className="panel-icon teal"><Users/></div><h3>Operadores autorizados</h3><p>Somente estes números, além da conversa da própria conta, podem executar comandos internos de quartos, caixa, relatórios, comprovantes, vales e backup.</p><div className="button-row"><input value={operator} onChange={e=>setOperator(e.target.value)} onKeyDown={e=>e.key==='Enter'&&addOperator()} placeholder="Ex.: 5573999999999"/><button className="primary" onClick={addOperator}><Plus/>Adicionar</button></div><div className="permission-list">{cfg.operators.length?cfg.operators.map(phone=><div className="role-title" key={phone}><span className="avatar"><ShieldCheck/></span><div><h3>+{phone}</h3><p>Operador de comandos internos</p></div><button className="danger" onClick={()=>removeOperator(phone)}><Trash2/></button></div>):<Empty icon={Users} title="Nenhum operador cadastrado" text="Cadastre ao menos um telefone com DDI para administrar pelo WhatsApp."/>}</div></section>}
     {tab==='files'&&<section className="panel file-access"><div className="panel-icon teal"><FolderOpen/></div><h3>Pasta autorizada</h3><p>O módulo de arquivos será limitado a esta raiz. Caminhos fora dela não entram no escopo do assistente.</p><div className="path-box"><FolderOpen/><span>{cfg.workspaceRoot||'Nenhuma pasta autorizada'}</span></div><button className="primary" onClick={workspace}>Escolher pasta</button><div className="info-strip"><ShieldCheck/><span>Esta seleção não concede acesso automático: cada operação futura ainda deverá validar o perfil e registrar auditoria.</span></div></section>}
+  </div>
+}
+
+function AccountsPanel({ notify, accounts, setAccounts, qr }) {
+  const [busy, setBusy] = useState('')
+  const refresh = () => GetAccounts().then(setAccounts).catch(e => notify(String(e), 'error'))
+  useEffect(() => { refresh() }, [])
+  const act = async (name, action, success) => {
+    setBusy(name)
+    try { await action(); if (success) notify(success) }
+    catch (e) { notify(String(e), 'error') }
+    finally { setBusy(''); refresh() }
+  }
+  const permissionLabels = { atendimento: 'Atendimento', orcamento: 'Orçamento', criar_pre_reserva: 'Criar pré-reserva', aprovar: 'Aprovar', comandos: 'Comandos', financeiro: 'Financeiro', alertas_internos: 'Alertas internos', envio_proativo: 'Envio proativo', responder_desconhecido: 'Responder desconhecido' }
+  return <div className="stack">
+    <section className="panel"><div className="section-title"><div><h3>Dois números, um banco</h3><span>Comercial atende o hóspede; Operação cuida do interno. Os dois leem e escrevem no mesmo banco do hotel. Nesta etapa a conta Comercial já pareia e conecta; o roteamento por permissão entra na próxima.</span></div></div></section>
+    <div className="module-grid">{accounts.map(account => <article className="module-card" key={account.id}>
+      <div className="module-top"><div className="panel-icon small"><MessageCircle/></div><span className={`tag ${account.authenticated ? 'ready' : 'planned'}`}>{account.text}</span></div>
+      <h4>{account.label}{account.phone ? ` · +${account.phone}` : ''}</h4>
+      <p>{account.id === 'comercial' ? 'Número divulgado aos hóspedes: atendimento, orçamento e aprovação.' : 'Número interno: comandos, financeiro e alertas. Desconhecido recebe silêncio.'}</p>
+      <div className="permission-list">{Object.entries(permissionLabels).map(([id, label]) => <label key={id}><input type="checkbox" checked={!!account.permissions?.[id]} readOnly/><span>{label}</span></label>)}</div>
+      {qr?.accountId === account.id && qr.qr && !account.authenticated && <div className="qr-stage ready"><img src={qr.qr} alt={`QR Code da conta ${account.label}`}/></div>}
+      <div className="button-row">
+        <button className={`switch ${account.enabled ? 'on' : ''}`} aria-label={`Ligar conta ${account.label}`} onClick={() => act('toggle-' + account.id, () => SetAccountEnabled(account.id, !account.enabled))}><span/></button>
+        <button className="primary" disabled={!account.enabled || !!busy} onClick={() => act('connect-' + account.id, () => ConnectAccount(account.id), `Conta ${account.label} autenticada`)}>{busy === 'connect-' + account.id ? <LoaderCircle className="spin"/> : <Sparkles/>}{account.sessionSaved ? 'Conectar' : 'Parear com QR'}</button>
+        <button className="secondary" disabled={!!busy} onClick={() => { if (window.confirm(`Remover a sessão local da conta ${account.label}? O histórico será preservado.`)) act('reset-' + account.id, () => ResetAccountSession(account.id), 'Sessão removida') }}><RefreshCw/>Novo QR</button>
+      </div>
+    </article>)}</div>
   </div>
 }
 
