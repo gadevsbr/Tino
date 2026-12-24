@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.21.3
+  VERSION: 0.21.4
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção da leitura do painel UH: contadores certos, status também reconhecido pela classe do ícone e diagnóstico na tela (contagem por status e texto de um card) para validar a leitura.
+          Correção da leitura do painel UH: o status de cada quarto agora é reconhecido pela cor do card no painel (verde disponível, cinza interditado, laranja limpeza, vermelho ocupado, azul check-in).
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
