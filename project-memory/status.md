@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 90 - Diagnóstico da leitura do painel v0.21.3
+
+- Primeira leitura real: contadores tortos e status não reconhecidos. Contadores corrigidos (rótulo do irmão), status também pela classe do ícone Font Awesome, e a tela mostra contagem por status + texto cru de um card para diagnóstico.
+
+
 ## Etapa 89 - Modo rooms aceito pelo robô v0.21.2
 
 - A validação de modos do runner rejeitava o modo novo de leitura (invalid_mode); teste de acesso seguia válido por usar o modo login. Corrigido.

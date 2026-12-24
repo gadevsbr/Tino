@@ -211,6 +211,11 @@ class Flow:
             let status = 'desconhecido';
             for (const [g,s] of Object.entries(glyphs)) if (text.includes(g)) status = s;
             if (text.includes('\uf2f6')) status = 'checkin';
+            if (status === 'desconhecido') {
+              const html = card.innerHTML || '';
+              const byClass = {'fa-thumbs-up':'disponivel','fa-cogs':'interditado','fa-cog':'interditado','fa-trash':'limpeza','fa-lock':'ocupado','fa-sign-in':'checkin','fa-arrow-right-to-bracket':'checkin'};
+              for (const [cls,s] of Object.entries(byClass)) if (html.includes(cls)) { status = s; break; }
+            }
             const cat = (text.match(/\\b(TV|QV|QT|QD|TDV|QDV|QDVM|FDVM|SLX|QFI)\\b/)||[])[1] || '';
             let title = '';
             for (const el of [card, ...card.querySelectorAll('[title],[data-original-title]')]) {
@@ -219,14 +224,20 @@ class Flow:
               if (/interdit|observa|manuten/i.test(t)) { title = t.replace(/<[^>]+>/g,' '); break; }
             }
             rooms.push({number: parseInt(m[1],10), category: cat, status,
-                        dirty: /^SUJO\\b/.test(text), title});
+                        dirty: /^SUJO\\b/.test(text), title, text: text.slice(0,60)});
           }
           const counters = {};
           for (const input of document.querySelectorAll('input[readonly]')) {
-            const label = (input.parentElement && input.parentElement.innerText || '').replace(/[0-9\\s]/g,'').trim();
-            const next = input.nextSibling && input.nextSibling.textContent || '';
-            const name = (next.trim() || label);
-            if (name && /^\\d+$/.test(input.value)) counters[name] = parseInt(input.value,10);
+            if (!/^\\d+$/.test(input.value)) continue;
+            let name = '';
+            let node = input.nextSibling;
+            while (node && !name) { name = (node.textContent || '').trim(); node = node.nextSibling; }
+            if (!name && input.parentElement) {
+              const sib = input.parentElement.nextElementSibling;
+              if (sib) name = (sib.innerText || '').trim().split('\\n')[0];
+            }
+            name = name.replace(/[^A-Za-zÀ-ÿ -]/g,'').trim();
+            if (name && name.length <= 20) counters[name] = parseInt(input.value,10);
           }
           return {rooms, counters};
         }""")
