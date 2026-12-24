@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 89 - Modo rooms aceito pelo robô v0.21.2
+
+- A validação de modos do runner rejeitava o modo novo de leitura (invalid_mode); teste de acesso seguia válido por usar o modo login. Corrigido.
+
+
 ## Etapa 88 - Feedback da leitura do painel v0.21.1
 
 - Botão "Ler painel agora" mostra "Lendo painel..." girando durante a leitura (30-60s) e o erro aparece na própria seção, sem depender do aviso passageiro.

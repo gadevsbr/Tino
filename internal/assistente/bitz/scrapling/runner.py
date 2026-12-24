@@ -254,9 +254,9 @@ class Flow:
 
 
 def execute(request):
-    if request.get('mode') not in ('login', 'probe', 'create'):
+    if request.get('mode') not in ('login', 'probe', 'create', 'rooms'):
         return {'ok': False, 'stage': 'input', 'code': 'invalid_mode'}
-    if request['mode'] != 'login':
+    if request['mode'] not in ('login', 'rooms'):
         try:
             start = datetime.strptime(request['checkin'], '%d/%m/%Y')
             end = datetime.strptime(request['checkout'], '%d/%m/%Y')
