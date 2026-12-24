@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.18.16
+  VERSION: 0.19.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção do pareamento recusado por cliente desatualizado: whatsmeow atualizado para a versão de 21/12/2026 e, antes de cada conexão, o Tino busca a versão atual do WhatsApp Web e a adota quando é mais nova que a embutida na biblioteca. Isso evita o erro 405 (err-client-outdated) voltar quando a biblioteca envelhecer.
+          Dois WhatsApps no mesmo banco, fatia 1: contas Comercial e Operação com sessões isoladas e permissões próprias registradas (aprovação continua no Comercial; Operação recebe cópia informativa). A sessão atual migra automaticamente para a Operação, sem novo QR. A conta Comercial nasce desligada e já pode ser ligada e pareada em Central de recursos > Contas do WhatsApp; o roteamento de mensagens por permissão entra na próxima fatia, então por enquanto o comportamento de atendimento segue igual ao atual.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
