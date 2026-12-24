@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 86 - Recusa de permissão só para comando reconhecido v0.20.2
+
+- Operador conversando normalmente no Comercial recebia a recusa de permissão de comandos. Agora a recusa só aparece quando o texto é um comando interno reconhecido (ou mídia financeira); conversa normal fica em silêncio.
+
+
 ## Etapa 85 - Conta padrão da home v0.20.1
 
 - Na tela Contas do WhatsApp, escolha de qual conta as conversas aparecem ao abrir a home (Conversas): Automático (Comercial pareada, senão Operação), Comercial ou Operação. Preferência persistida no registro de contas, com auditoria; o seletor da tela de Conversas continua trocando na hora.

@@ -64,3 +64,12 @@ func TestFinanceTextClassifier(t *testing.T) {
 		t.Fatal("status não é financeiro")
 	}
 }
+
+func TestLooksLikeCommand(t *testing.T) {
+	if looksLikeCommand("oi, tudo bem? vocês têm quarto pra hoje?") {
+		t.Fatal("conversa normal não é comando")
+	}
+	if !looksLikeCommand("caixa hoje") {
+		t.Fatal("caixa hoje é comando")
+	}
+}

@@ -36,7 +36,7 @@ project-memory/     decisões e evidências curtas
 
 ```powershell
 go test ./...
-.\scripts\build.ps1 -Version 0.20.1
+.\scripts\build.ps1 -Version 0.20.2
 .\dist\Tino.exe
 
 # CLI auxiliar

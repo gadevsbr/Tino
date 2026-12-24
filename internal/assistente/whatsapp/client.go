@@ -419,6 +419,13 @@ func (s *Service) refuse(ctx context.Context, chat types.JID, capability string)
 	s.replyText(ctx, chat, "🚫 A conta "+label+" não tem permissão para isso ("+capability+"). Ajuste em Central de recursos > Contas do WhatsApp ou use a outra conta.")
 }
 
+// looksLikeCommand reports whether an operator message is a recognized
+// internal command. Normal conversation on an account without command
+// permission gets silence, not a refusal.
+func looksLikeCommand(text string) bool {
+	return commands.Parse(text).Kind != commands.Unknown || bills.IsCommand(text)
+}
+
 func financeText(text string) bool {
 	n := strings.ToLower(text)
 	for _, word := range []string{"caixa", "vale", "extrato", "comprovante", "conta a pagar", "contas a pagar", "boleto"} {
@@ -537,11 +544,11 @@ func (s *Service) onEvent(raw any) {
 		}
 		// Finance and internal commands are permission-gated per account,
 		// before any of their handlers run.
-		if (document != nil || imageMessage != nil || financeText(text) || bills.IsCommand(text)) && !s.can(accounts.CapFinance) && !s.can(accounts.CapCommands) {
+		if (document != nil || imageMessage != nil) && !s.can(accounts.CapFinance) && !s.can(accounts.CapCommands) {
 			s.refuse(ctx, evt.Info.Chat, "financeiro/comandos")
 			return
 		}
-		if financeText(text) && !s.can(accounts.CapFinance) {
+		if financeText(text) && looksLikeCommand(text) && !s.can(accounts.CapFinance) {
 			s.refuse(ctx, evt.Info.Chat, "financeiro")
 			return
 		}
@@ -662,7 +669,9 @@ func (s *Service) onEvent(raw any) {
 			return
 		}
 		if !s.can(accounts.CapCommands) && !s.can(accounts.CapFinance) {
-			s.refuse(ctx, evt.Info.Chat, "comandos")
+			if looksLikeCommand(text) {
+				s.refuse(ctx, evt.Info.Chat, "comandos")
+			}
 			return
 		}
 		reply, err := s.app.Handle(ctx, sender, string(evt.Info.ID), text)
