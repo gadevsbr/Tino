@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.20.2
+  VERSION: 0.21.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção: operador conversando normalmente no número Comercial recebia a recusa de permissão de comandos. Agora a recusa só aparece quando o texto é um comando interno reconhecido; conversa normal fica em silêncio.
+          Governança, fatia 1 (somente leitura): o Tino lê o painel de UH do Bitz a cada 30 minutos (6h–23h), guarda a fotografia das 16h dos quartos cinza aguardando camareira e reflete os status no mapa de quartos. Na tela Integração Bitz dá pra ler na hora e ver contadores e justificativas. Nada é alterado no Bitz nesta etapa.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
