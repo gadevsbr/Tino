@@ -51,14 +51,14 @@ function Health({ok,label}){return <div className={`health-line ${ok?'ok':'bad'}
 function EmptyState({icon:Icon,title,text}){return <section className="panel empty"><Icon/><b>{title}</b><span>{text}</span></section>}
 
 function PanelUH({notify}){
- const [panel,setPanel]=useState(null),[busy,setBusy]=useState(false)
+ const [panel,setPanel]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
  useEffect(()=>{GetPanelSnapshot().then(setPanel).catch(()=>{})},[])
- const sync=async()=>{setBusy(true);try{setPanel(await SyncPanelNow());notify('Painel UH lido e quartos atualizados')}catch(e){notify(String(e),'error')}finally{setBusy(false)}}
+ const sync=async()=>{setBusy(true);setError('');try{setPanel(await SyncPanelNow());notify('Painel UH lido e quartos atualizados')}catch(e){setError(String(e));notify(String(e),'error')}finally{setBusy(false)}}
  const counters=panel?.counters||{}
  const grey=(panel?.rooms||[]).filter(r=>r.status==='interditado')
  return <section className="panel"><div className="section-title"><div><span className="section-kicker">SOMENTE LEITURA</span><h3>Painel de UH do Bitz</h3><span>O Tino lê o painel a cada 30 min (6h–23h), guarda a fotografia das 16h e reflete os status no mapa de quartos. Nada é alterado no Bitz nesta etapa.</span></div><span className={`tag ${panel?.readAt?'ready':'planned'}`}>{panel?.readAt?`Lido ${panel.readAt}`:'Sem leitura'}</span></div>
  {panel?.readAt&&<div className="button-row">{Object.entries(counters).map(([label,value])=><span key={label} className="tag">{label}: {value}</span>)}</div>}
  {panel?.greyDirty?.length>0&&<p>Cinza aguardando camareira (justificativa sujo): {panel.greyDirty.join(', ')}{panel.photo16h?' — fotografia das 16h de hoje guardada':''}</p>}
  {grey.length>0&&<div className="stack">{grey.map(r=><div key={r.number} className="health-line"><span>UH {r.number} interditada</span><b>{r.justification||'sem justificativa lida'}</b></div>)}</div>}
- <div className="button-row"><button className="secondary" disabled={busy} onClick={sync}><RefreshCw/>Ler painel agora</button></div></section>
+ <div className="button-row"><button className="secondary" disabled={busy} onClick={sync}><RefreshCw className={busy?'spin':''}/>{busy?'Lendo painel… (pode levar 1 min)':'Ler painel agora'}</button>{error&&<div className="info-strip warning"><ShieldCheck/><span>Erro na leitura: {error}</span></div>}</div></section>
 }

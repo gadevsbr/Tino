@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 88 - Feedback da leitura do painel v0.21.1
+
+- Botão "Ler painel agora" mostra "Lendo painel..." girando durante a leitura (30-60s) e o erro aparece na própria seção, sem depender do aviso passageiro.
+
+
 ## Etapa 87 - Leitura do painel UH do Bitz v0.21.0 (governança, fatia 1)
 
 - Robô Bitz ganha modo somente leitura do painel UH: status pelo ícone do card, faixa SUJO, contadores e observação/manutenção dos interditados.
