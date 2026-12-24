@@ -109,6 +109,7 @@ func (a *App) startup(ctx context.Context) {
 		}
 	}
 	go a.updateLoop()
+	go a.panelSyncLoop()
 }
 
 // updateLoop checks at startup and then every 6 hours, so a Tino left open

@@ -14,11 +14,12 @@ import (
 type ScraplingRunner struct{}
 
 type ScraplingResult struct {
-	OK        bool     `json:"ok"`
-	Stage     string   `json:"stage"`
-	Code      string   `json:"code"`
-	Reference string   `json:"reference"`
-	Rooms     []string `json:"rooms"`
+	OK        bool          `json:"ok"`
+	Stage     string        `json:"stage"`
+	Code      string        `json:"code"`
+	Reference string        `json:"reference"`
+	Rooms     []string      `json:"rooms"`
+	Panel     PanelSnapshot `json:"panel"`
 }
 
 func (r *ScraplingRunner) TestAccess(ctx context.Context, cfg Config, password string) error {
@@ -41,7 +42,7 @@ func (r *ScraplingRunner) run(parent context.Context, mode string, cfg Config, p
 	if password == "" {
 		return result, errors.New("senha Bitz vazia")
 	}
-	if mode != "login" && (len(req.Categories) < 1 || len(req.Categories) > 6) {
+	if mode != "login" && mode != "rooms" && (len(req.Categories) < 1 || len(req.Categories) > 6) {
 		return result, errors.New("a pré-reserva exige de 1 a 6 quartos")
 	}
 	browser, err := browserPath()
@@ -85,8 +86,8 @@ func (r *ScraplingRunner) run(parent context.Context, mode string, cfg Config, p
 	if runErr != nil || !result.OK {
 		return result, scraplingError(result)
 	}
-	expected := map[string]string{"login": "authenticated", "probe": "verified_without_save", "create": "saved"}[mode]
-	if result.Code != expected || (mode == "create" && result.Reference == "") || (mode != "login" && len(result.Rooms) != len(categories)) {
+	expected := map[string]string{"login": "authenticated", "probe": "verified_without_save", "create": "saved", "rooms": "panel_read"}[mode]
+	if result.Code != expected || (mode == "create" && result.Reference == "") || (mode != "login" && mode != "rooms" && len(result.Rooms) != len(categories)) {
 		return result, errors.New("Bitz: confirmação incompleta; confira o Bitz antes de repetir")
 	}
 	return result, nil

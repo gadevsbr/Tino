@@ -52,6 +52,9 @@ class Flow:
         if r['mode'] == 'login':
             self.result = {'ok': True, 'stage': 'login', 'code': 'authenticated'}
             return
+        if r['mode'] == 'rooms':
+            self.read_panel(page)
+            return
 
         self.stage = 'identity'
         modal = page.locator('#modal-reserva')
@@ -176,6 +179,63 @@ class Flow:
         page.wait_for_timeout(20000)
         self.result = {'ok': True, 'stage': 'completion', 'code': 'saved',
                        'reference': str(data['codigo']), 'rooms': selected}
+
+    def read_panel(self, page):
+        """Read-only: UH panel grid. Status comes from the Font Awesome glyph
+        in each card text; SUJO is a literal prefix; counters are readonly
+        inputs followed by their label. Grey justification/period come from
+        title attributes when present."""
+        self.stage = 'panel_open'
+        base = self.request['url'].rstrip('/')
+        page.goto(base + '/hotel/painel/uh/', wait_until='domcontentloaded')
+        try:
+            page.wait_for_function(
+                "Array.from(document.querySelectorAll('h3')).filter(h=>/^\\d{3}/.test(h.textContent.trim())).length>=40",
+                timeout=30000)
+        except Exception as exc:
+            raise FlowError('panel_grid_not_loaded') from exc
+        self.stage = 'panel_read'
+        data = page.evaluate("""() => {
+          const glyphs = {'\uf164':'disponivel','\uf085':'interditado','\uf2ed':'limpeza','\uf023':'ocupado'};
+          const rooms = [];
+          for (const h of document.querySelectorAll('h3')) {
+            const m = h.textContent.trim().match(/^(\\d{3})\\b/);
+            if (!m) continue;
+            let card = h;
+            for (let i=0;i<6 && card.parentElement;i++) {
+              card = card.parentElement;
+              const t = card.innerText || '';
+              if (/\\b(TV|QV|QT|QD|TDV|QDV|QDVM|FDVM|SLX|QFI)\\b/.test(t) && t.length < 80) break;
+            }
+            const text = (card.innerText || '').replace(/\\s+/g,' ').trim();
+            let status = 'desconhecido';
+            for (const [g,s] of Object.entries(glyphs)) if (text.includes(g)) status = s;
+            if (text.includes('\uf2f6')) status = 'checkin';
+            const cat = (text.match(/\\b(TV|QV|QT|QD|TDV|QDV|QDVM|FDVM|SLX|QFI)\\b/)||[])[1] || '';
+            let title = '';
+            for (const el of [card, ...card.querySelectorAll('[title],[data-original-title]')]) {
+              if (!el.getAttribute) continue;
+              const t = el.getAttribute('data-original-title') || el.getAttribute('title') || '';
+              if (/interdit|observa|manuten/i.test(t)) { title = t.replace(/<[^>]+>/g,' '); break; }
+            }
+            rooms.push({number: parseInt(m[1],10), category: cat, status,
+                        dirty: /^SUJO\\b/.test(text), title});
+          }
+          const counters = {};
+          for (const input of document.querySelectorAll('input[readonly]')) {
+            const label = (input.parentElement && input.parentElement.innerText || '').replace(/[0-9\\s]/g,'').trim();
+            const next = input.nextSibling && input.nextSibling.textContent || '';
+            const name = (next.trim() || label);
+            if (name && /^\\d+$/.test(input.value)) counters[name] = parseInt(input.value,10);
+          }
+          return {rooms, counters};
+        }""")
+        rooms = data.get('rooms') or []
+        if len(rooms) < 40:
+            raise FlowError('panel_grid_incomplete')
+        self.result = {'ok': True, 'stage': 'panel', 'code': 'panel_read',
+                       'panel': {'rooms': rooms, 'counters': data.get('counters') or {}}}
+
 
     def verify_model(self, page, selected, categories):
         state = page.evaluate('''()=>{const r=vueReserva.reserva;return {

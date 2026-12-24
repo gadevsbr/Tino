@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react'
 import {Archive,CheckCircle2,Database,History,KeyRound,LoaderCircle,Package,RefreshCw,Save,ShieldCheck,Trash2,Wifi,XCircle} from 'lucide-react'
-import {DeleteCatalogItem,GetBackupStatus,GetBitzConfig,GetCommercialConfig,GetRoomAutomation,ListCatalog,ListRooms,RoomHistory,RunBackup,SaveBitzConfig,SaveCommercialConfig,SaveRoomAutomation,TestBitzAccess,UpdateRoom} from '../wailsjs/go/main/App'
+import {DeleteCatalogItem,GetBackupStatus,GetBitzConfig,GetCommercialConfig,GetRoomAutomation,ListCatalog,ListRooms,RoomHistory,RunBackup,SaveBitzConfig,SaveCommercialConfig,SaveRoomAutomation,TestBitzAccess,UpdateRoom,GetPanelSnapshot,SyncPanelNow} from '../wailsjs/go/main/App'
 
 const statuses=[['DISPONIVEL','Disponível'],['LIMPO_DESFORRADO','Limpo, mas desforrado'],['MANUTENCAO_LIMPEZA','Manutenção de limpeza'],['SAIDA_ENTRADA','Saída e entrada'],['ENTRADA','Entrada'],['SAIDA','Saída'],['INTERDITADO','Interditado'],['LIMPAR','Limpar']]
 const bitzCategories=[['','Não configurada'],['superluxo','Duplo Superluxo com varanda e vista mar'],['familia','Família Deluxe com vista mar'],['triploDeluxe','Triplo Deluxe com varanda'],['quadruploDeluxe','Quádruplo Deluxe com varanda'],['quadruploVista','Quádruplo Deluxe com varanda e vista mar'],['triploVaranda','Triplo com varanda'],['quadruploVaranda','Quádruplo com varanda'],['duplo','Duplo'],['triplo','Triplo']]
@@ -44,8 +44,21 @@ export function BitzSettings({notify}){
  useEffect(()=>{load()},[])
  const save=async enabled=>{setBusy(true);try{await SaveBitzConfig({...bitz,Enabled:enabled});notify(enabled?'Integração Bitz salva e ativada':'Integração Bitz desativada');setBitz(await GetBitzConfig())}catch(e){notify(String(e),'error')}finally{setBusy(false)}}
  const test=async()=>{setBusy(true);try{await TestBitzAccess();notify('Acesso ao Bitz validado sem criar reserva')}catch(e){notify(String(e),'error')}finally{setBusy(false)}}
- return <div className="stack assistant-ops"><div className="page-intro"><div><span className="section-kicker">CREDENCIAIS E AUTOMAÇÃO</span><h2>Integração Bitz</h2><p>Configure, teste e ative a criação automática de pré-reservas.</p></div>{busy&&<LoaderCircle className="spin"/>}</div>{bitz?<BitzPanel bitz={bitz} setBitz={setBitz} save={save} test={test}/>:<section className="panel loading"><LoaderCircle className="spin"/></section>}</div>
+ return <div className="stack assistant-ops"><div className="page-intro"><div><span className="section-kicker">CREDENCIAIS E AUTOMAÇÃO</span><h2>Integração Bitz</h2><p>Configure, teste e ative a criação automática de pré-reservas.</p></div>{busy&&<LoaderCircle className="spin"/>}</div>{bitz?<><BitzPanel bitz={bitz} setBitz={setBitz} save={save} test={test}/><PanelUH notify={notify}/></>:<section className="panel loading"><LoaderCircle className="spin"/></section>}</div>
 }
 
 function Health({ok,label}){return <div className={`health-line ${ok?'ok':'bad'}`}>{ok?<CheckCircle2/>:<XCircle/>}<span>{label}</span><b>{ok?'OK':'Atenção'}</b></div>}
 function EmptyState({icon:Icon,title,text}){return <section className="panel empty"><Icon/><b>{title}</b><span>{text}</span></section>}
+
+function PanelUH({notify}){
+ const [panel,setPanel]=useState(null),[busy,setBusy]=useState(false)
+ useEffect(()=>{GetPanelSnapshot().then(setPanel).catch(()=>{})},[])
+ const sync=async()=>{setBusy(true);try{setPanel(await SyncPanelNow());notify('Painel UH lido e quartos atualizados')}catch(e){notify(String(e),'error')}finally{setBusy(false)}}
+ const counters=panel?.counters||{}
+ const grey=(panel?.rooms||[]).filter(r=>r.status==='interditado')
+ return <section className="panel"><div className="section-title"><div><span className="section-kicker">SOMENTE LEITURA</span><h3>Painel de UH do Bitz</h3><span>O Tino lê o painel a cada 30 min (6h–23h), guarda a fotografia das 16h e reflete os status no mapa de quartos. Nada é alterado no Bitz nesta etapa.</span></div><span className={`tag ${panel?.readAt?'ready':'planned'}`}>{panel?.readAt?`Lido ${panel.readAt}`:'Sem leitura'}</span></div>
+ {panel?.readAt&&<div className="button-row">{Object.entries(counters).map(([label,value])=><span key={label} className="tag">{label}: {value}</span>)}</div>}
+ {panel?.greyDirty?.length>0&&<p>Cinza aguardando camareira (justificativa sujo): {panel.greyDirty.join(', ')}{panel.photo16h?' — fotografia das 16h de hoje guardada':''}</p>}
+ {grey.length>0&&<div className="stack">{grey.map(r=><div key={r.number} className="health-line"><span>UH {r.number} interditada</span><b>{r.justification||'sem justificativa lida'}</b></div>)}</div>}
+ <div className="button-row"><button className="secondary" disabled={busy} onClick={sync}><RefreshCw/>Ler painel agora</button></div></section>
+}

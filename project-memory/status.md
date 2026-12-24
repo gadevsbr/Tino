@@ -1,5 +1,12 @@
 # Estado
 
+## Etapa 87 - Leitura do painel UH do Bitz v0.21.0 (governança, fatia 1)
+
+- Robô Bitz ganha modo somente leitura do painel UH: status pelo ícone do card, faixa SUJO, contadores e observação/manutenção dos interditados.
+- Sincronização a cada 30 min (6h-23h) com a integração ativa + botão "Ler painel agora" na Integração Bitz; fotografia diária das 16h guardada (cinza-sujo aguardando camareira, sem liberação automática).
+- Mapa de quartos do Tino reflete o painel (fonte da verdade), com histórico auditado. Nada é escrito no Bitz nesta fatia.
+
+
 ## Etapa 86 - Recusa de permissão só para comando reconhecido v0.20.2
 
 - Operador conversando normalmente no Comercial recebia a recusa de permissão de comandos. Agora a recusa só aparece quando o texto é um comando interno reconhecido (ou mídia financeira); conversa normal fica em silêncio.

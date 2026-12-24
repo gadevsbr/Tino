@@ -556,3 +556,34 @@ func (r *Repository) BatchUpdate(ctx context.Context, numbers []int, status Stat
 }
 
 func parseTime(v string) (t time.Time, err error) { return time.Parse("2006-01-02T15:04:05.000Z", v) }
+
+// ApplyPanelStatus mirrors a status read from the Bitz UH panel. The panel is
+// the source of truth, so guest-count and cleaning rules for manual commands
+// do not apply; guest_count is preserved.
+func (r *Repository) ApplyPanelStatus(ctx context.Context, number int, status Status) (bool, error) {
+	if !status.Valid() {
+		return false, fmt.Errorf("invalid status %q", status)
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var id int64
+	var old Status
+	if err := tx.QueryRowContext(ctx, `SELECT id,operational_status FROM rooms WHERE number=?`, number).Scan(&id, &old); errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	} else if err != nil {
+		return false, err
+	}
+	if old == status {
+		return false, tx.Commit()
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE rooms SET operational_status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?`, status, id); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO room_history(room_id,old_status,new_status,changed_by,source,message_id,created_at) VALUES (?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))`, id, old, status, "bitz", "painel-uh", ""); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}

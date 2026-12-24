@@ -1,0 +1,123 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/gadevsbr/tino/internal/assistente/bitz"
+	"github.com/gadevsbr/tino/internal/assistente/rooms"
+)
+
+// panelStatus maps a Bitz panel status onto the local room map. The panel is
+// the source of truth; unknown statuses leave the room untouched.
+func panelStatus(status string) (rooms.Status, bool) {
+	switch status {
+	case "disponivel":
+		return rooms.AvailableClean, true
+	case "interditado":
+		return rooms.Maintenance, true
+	case "limpeza":
+		return rooms.Dirty, true
+	case "ocupado":
+		return rooms.OccupiedClean, true
+	case "checkin":
+		return rooms.Entry, true
+	}
+	return "", false
+}
+
+// syncPanelRooms reads the Bitz UH panel (read-only), persists the snapshot
+// (plus the daily 16h photograph) and mirrors statuses into the room map.
+func (a *App) syncPanelRooms(ctx context.Context) (bitz.PanelSnapshot, error) {
+	runtime := a.hotel
+	if runtime == nil {
+		return bitz.PanelSnapshot{}, errors.New("motor do hotel ainda não iniciou")
+	}
+	cfg, password, err := runtime.bitz.Credentials(ctx)
+	if err != nil {
+		return bitz.PanelSnapshot{}, err
+	}
+	snapshot, err := bitz.NewBrowserRunner().ReadPanel(ctx, cfg, password)
+	if err != nil {
+		return bitz.PanelSnapshot{}, err
+	}
+	photoDate := ""
+	now := time.Now().In(runtime.zone)
+	if now.Hour() >= 16 {
+		photoDate = now.Format("2006-01-02")
+	}
+	store := bitz.NewPanelStore(runtime.dataDir)
+	if err := store.Save(snapshot, photoDate); err != nil {
+		return snapshot, err
+	}
+	for _, room := range snapshot.Rooms {
+		status, ok := panelStatus(room.Status)
+		if !ok {
+			continue
+		}
+		_, _ = runtime.rooms.ApplyPanelStatus(ctx, room.Number, status)
+	}
+	return snapshot, nil
+}
+
+// panelSyncLoop mirrors the Bitz panel every 30 minutes during operating
+// hours when the Bitz integration is enabled. Failures are silent here; the
+// manual button surfaces errors in the UI.
+func (a *App) panelSyncLoop() {
+	timer := time.NewTimer(time.Minute)
+	defer timer.Stop()
+	for {
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-timer.C:
+		}
+		if runtime := a.hotel; runtime != nil {
+			if cfg, err := runtime.bitz.Load(a.ctx); err == nil && cfg.Enabled {
+				hour := time.Now().In(runtime.zone).Hour()
+				if hour >= 6 && hour < 23 {
+					_, _ = a.syncPanelRooms(a.ctx)
+				}
+			}
+		}
+		timer.Reset(30 * time.Minute)
+	}
+}
+
+type PanelSnapshotDTO struct {
+	ReadAt    string           `json:"readAt"`
+	Counters  map[string]int   `json:"counters"`
+	Rooms     []bitz.PanelRoom `json:"rooms"`
+	GreyDirty []int            `json:"greyDirty"`
+	Photo16h  bool             `json:"photo16h"`
+}
+
+func panelDTO(snapshot bitz.PanelSnapshot, photo bool) PanelSnapshotDTO {
+	dto := PanelSnapshotDTO{Counters: snapshot.Counters, Rooms: snapshot.Rooms, Photo16h: photo}
+	if !snapshot.ReadAt.IsZero() {
+		dto.ReadAt = snapshot.ReadAt.Format("02/01 15:04")
+	}
+	for _, room := range snapshot.GreyDirty() {
+		dto.GreyDirty = append(dto.GreyDirty, room.Number)
+	}
+	return dto
+}
+
+func (a *App) GetPanelSnapshot() PanelSnapshotDTO {
+	if a.hotel == nil {
+		return PanelSnapshotDTO{}
+	}
+	store := bitz.NewPanelStore(a.hotel.dataDir)
+	snapshot, _ := store.Latest()
+	_, photo := store.Photo(time.Now().In(a.hotel.zone).Format("2006-01-02"))
+	return panelDTO(snapshot, photo)
+}
+
+func (a *App) SyncPanelNow() (PanelSnapshotDTO, error) {
+	_, err := a.syncPanelRooms(a.ctx)
+	if err != nil {
+		return PanelSnapshotDTO{}, err
+	}
+	return a.GetPanelSnapshot(), nil
+}
