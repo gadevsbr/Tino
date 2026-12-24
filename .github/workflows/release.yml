@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.19.2
+  VERSION: 0.20.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Botão "Buscar atualização" no rodapé da barra lateral, que procura, baixa e instala a versão nova na hora e sempre responde o resultado. A checagem automática agora roda na abertura e a cada 6 horas, então o Tino aberto desde antes de uma release também se atualiza sem precisar reiniciar.
+          Dois WhatsApps no mesmo banco, fatias 2+3: cada conta só processa o que a permissão dela permite. Comercial atende o hóspede, orça, cria pré-reserva e aprova; Operação roda comandos, financeiro e alertas, desconhecido nela recebe silêncio e a solicitação de aprovação chega nela só como cópia informativa. Toggles de permissão editáveis em Central de recursos > Contas do WhatsApp, valendo na hora, com auditoria das mudanças e seletor de conta nas conversas.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
