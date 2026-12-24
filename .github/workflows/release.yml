@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.21.1
+  VERSION: 0.21.2
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção de feedback: o botão "Ler painel agora" mostra "Lendo painel…" durante a leitura (pode levar 1 minuto) e qualquer erro aparece na própria seção da Integração Bitz.
+          Correção: a leitura do painel UH falhava com invalid_mode porque o robô do Bitz não aceitava o modo novo de leitura. O teste de acesso já validava; agora a leitura também entra.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
