@@ -22,6 +22,7 @@ type PanelRoom struct {
 	Period        string `json:"period,omitempty"`
 	Title         string `json:"title,omitempty"`
 	Text          string `json:"text,omitempty"`
+	Background    string `json:"bg,omitempty"`
 }
 
 // DirtyBlock reports whether a grey room is blocked as dirty awaiting

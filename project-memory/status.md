@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 91 - Status do painel pela cor do card v0.21.4
+
+- Diagnóstico real: card sem glifo no texto (40 desconhecidos, 2 check-in). Status passa a ser detectado pela cor de fundo do card (verde/cinza/laranja/vermelho/azul-marinho), com a cor no diagnóstico.
+
+
 ## Etapa 90 - Diagnóstico da leitura do painel v0.21.3
 
 - Primeira leitura real: contadores tortos e status não reconhecidos. Contadores corrigidos (rótulo do irmão), status também pela classe do ícone Font Awesome, e a tela mostra contagem por status + texto cru de um card para diagnóstico.

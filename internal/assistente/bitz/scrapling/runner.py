@@ -216,6 +216,23 @@ class Flow:
               const byClass = {'fa-thumbs-up':'disponivel','fa-cogs':'interditado','fa-cog':'interditado','fa-trash':'limpeza','fa-lock':'ocupado','fa-sign-in':'checkin','fa-arrow-right-to-bracket':'checkin'};
               for (const [cls,s] of Object.entries(byClass)) if (html.includes(cls)) { status = s; break; }
             }
+            let bg = '';
+            let el = card;
+            for (let i=0;i<5 && el;i++) {
+              const c = getComputedStyle(el).backgroundColor;
+              if (c && c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') { bg = c; break; }
+              el = el.parentElement;
+            }
+            if (status === 'desconhecido' && bg) {
+              const m = bg.match(/\\d+/g).map(Number);
+              const [r,g,b] = m;
+              const max = Math.max(r,g,b), min = Math.min(r,g,b);
+              if (max - min < 25) status = 'interditado';
+              else if (g > r && g > b) status = 'disponivel';
+              else if (r > 180 && g > 80 && g < 180 && b < 90) status = 'limpeza';
+              else if (r > g && r > b) status = 'ocupado';
+              else if (b > r && b > g) status = 'checkin';
+            }
             const cat = (text.match(/\\b(TV|QV|QT|QD|TDV|QDV|QDVM|FDVM|SLX|QFI)\\b/)||[])[1] || '';
             let title = '';
             for (const el of [card, ...card.querySelectorAll('[title],[data-original-title]')]) {
@@ -224,7 +241,7 @@ class Flow:
               if (/interdit|observa|manuten/i.test(t)) { title = t.replace(/<[^>]+>/g,' '); break; }
             }
             rooms.push({number: parseInt(m[1],10), category: cat, status,
-                        dirty: /^SUJO\\b/.test(text), title, text: text.slice(0,60)});
+                        dirty: /^SUJO\\b/.test(text), title, text: text.slice(0,60), bg});
           }
           const counters = {};
           for (const input of document.querySelectorAll('input[readonly]')) {
