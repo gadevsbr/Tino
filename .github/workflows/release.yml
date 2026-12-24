@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.21.0
+  VERSION: 0.21.1
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Governança, fatia 1 (somente leitura): o Tino lê o painel de UH do Bitz a cada 30 minutos (6h–23h), guarda a fotografia das 16h dos quartos cinza aguardando camareira e reflete os status no mapa de quartos. Na tela Integração Bitz dá pra ler na hora e ver contadores e justificativas. Nada é alterado no Bitz nesta etapa.
+          Correção de feedback: o botão "Ler painel agora" mostra "Lendo painel…" durante a leitura (pode levar 1 minuto) e qualquer erro aparece na própria seção da Integração Bitz.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
