@@ -48,6 +48,15 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("criar histórico local: %w", err)
 	}
+	_, _ = db.Exec(`ALTER TABLE chat_messages ADD COLUMN account_id TEXT NOT NULL DEFAULT 'operacao'`)
+	_, _ = db.Exec(`ALTER TABLE chats ADD COLUMN account_id TEXT NOT NULL DEFAULT 'operacao'`)
+	var chatsSQL string
+	_ = db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='chats'`).Scan(&chatsSQL)
+	if chatsSQL != "" && !strings.Contains(chatsSQL, "PRIMARY KEY (account_id") {
+		_, _ = db.Exec(`CREATE TABLE chats_new (account_id TEXT NOT NULL DEFAULT 'operacao', jid TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', last_message TEXT NOT NULL DEFAULT '', last_at INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (account_id, jid));
+			INSERT OR IGNORE INTO chats_new(account_id,jid,name,last_message,last_at,unread) SELECT account_id,jid,name,last_message,last_at,unread FROM chats;
+			DROP TABLE chats; ALTER TABLE chats_new RENAME TO chats;`)
+	}
 	for _, migration := range []string{
 		`ALTER TABLE chat_messages ADD COLUMN media_type TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE chat_messages ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''`,
@@ -62,6 +71,10 @@ func Open(path string) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) SaveEvent(ctx context.Context, evt *events.Message, unread bool) error {
+	return s.SaveEventAccount(ctx, "operacao", evt, unread)
+}
+
+func (s *Store) SaveEventAccount(ctx context.Context, accountID string, evt *events.Message, unread bool) error {
 	if evt == nil || evt.Info.ID == "" {
 		return nil
 	}
@@ -85,7 +98,7 @@ func (s *Store) SaveEvent(ctx context.Context, evt *events.Message, unread bool)
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO chat_messages(id,chat_jid,sender_jid,body,timestamp,from_me,media_type,mime_type,file_name) VALUES(?,?,?,?,?,?,?,?,?)`, string(evt.Info.ID), evt.Info.Chat.String(), evt.Info.Sender.String(), text, evt.Info.Timestamp.Unix(), evt.Info.IsFromMe, mediaType, mimeType, fileName)
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO chat_messages(id,chat_jid,sender_jid,body,timestamp,from_me,media_type,mime_type,file_name,account_id) VALUES(?,?,?,?,?,?,?,?,?,?)`, accountID+":"+string(evt.Info.ID), evt.Info.Chat.String(), evt.Info.Sender.String(), text, evt.Info.Timestamp.Unix(), evt.Info.IsFromMe, mediaType, mimeType, fileName, accountID)
 	if err != nil {
 		return err
 	}
@@ -94,10 +107,10 @@ func (s *Store) SaveEvent(ctx context.Context, evt *events.Message, unread bool)
 	if unread && !evt.Info.IsFromMe && inserted > 0 {
 		inc = 1
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO chats(jid,name,last_message,last_at,unread) VALUES(?,?,?,?,?)
-		ON CONFLICT(jid) DO UPDATE SET name=CASE WHEN excluded.name<>'' THEN excluded.name ELSE chats.name END,
+	_, err = tx.ExecContext(ctx, `INSERT INTO chats(account_id,jid,name,last_message,last_at,unread) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(account_id,jid) DO UPDATE SET name=CASE WHEN excluded.name<>'' THEN excluded.name ELSE chats.name END,
 		last_message=CASE WHEN excluded.last_at>=chats.last_at THEN excluded.last_message ELSE chats.last_message END,
-		last_at=MAX(chats.last_at,excluded.last_at), unread=chats.unread+?`, evt.Info.Chat.String(), name, text, evt.Info.Timestamp.Unix(), inc, inc)
+		last_at=MAX(chats.last_at,excluded.last_at), unread=chats.unread+?`, accountID, evt.Info.Chat.String(), name, text, evt.Info.Timestamp.Unix(), inc, inc)
 	if err != nil {
 		return err
 	}
@@ -105,8 +118,12 @@ func (s *Store) SaveEvent(ctx context.Context, evt *events.Message, unread bool)
 }
 
 func (s *Store) Conversations(ctx context.Context, search string) ([]Conversation, error) {
+	return s.ConversationsAccount(ctx, "operacao", search)
+}
+
+func (s *Store) ConversationsAccount(ctx context.Context, accountID, search string) ([]Conversation, error) {
 	pattern := "%" + strings.ToLower(strings.TrimSpace(search)) + "%"
-	rows, err := s.db.QueryContext(ctx, `SELECT jid,name,last_message,last_at,unread FROM chats WHERE (jid LIKE '%@s.whatsapp.net' OR jid LIKE '%@lid') AND (lower(name) LIKE ? OR lower(jid) LIKE ? OR lower(last_message) LIKE ?) ORDER BY last_at DESC`, pattern, pattern, pattern)
+	rows, err := s.db.QueryContext(ctx, `SELECT jid,name,last_message,last_at,unread FROM chats WHERE account_id=? AND (jid LIKE '%@s.whatsapp.net' OR jid LIKE '%@lid') AND (lower(name) LIKE ? OR lower(jid) LIKE ? OR lower(last_message) LIKE ?) ORDER BY last_at DESC`, accountID, pattern, pattern, pattern)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +142,11 @@ func (s *Store) Conversations(ctx context.Context, search string) ([]Conversatio
 }
 
 func (s *Store) Messages(ctx context.Context, jid string, limit int) ([]Message, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,chat_jid,sender_jid,body,timestamp,from_me,media_type,mime_type,file_name,media_path FROM (SELECT id,chat_jid,sender_jid,body,timestamp,from_me,media_type,mime_type,file_name,media_path FROM chat_messages WHERE chat_jid=? ORDER BY timestamp DESC LIMIT ?) ORDER BY timestamp`, jid, limit)
+	return s.MessagesAccount(ctx, "operacao", jid, limit)
+}
+
+func (s *Store) MessagesAccount(ctx context.Context, accountID, jid string, limit int) ([]Message, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,chat_jid,sender_jid,body,timestamp,from_me,media_type,mime_type,file_name,media_path FROM (SELECT id,chat_jid,sender_jid,body,timestamp,from_me,media_type,mime_type,file_name,media_path FROM chat_messages WHERE chat_jid=? AND account_id=? ORDER BY timestamp DESC LIMIT ?) ORDER BY timestamp`, jid, accountID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +165,11 @@ func (s *Store) Messages(ctx context.Context, jid string, limit int) ([]Message,
 }
 
 func (s *Store) MarkRead(ctx context.Context, jid string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE chats SET unread=0 WHERE jid=?`, jid)
+	return s.MarkReadAccount(ctx, "operacao", jid)
+}
+
+func (s *Store) MarkReadAccount(ctx context.Context, accountID, jid string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE chats SET unread=0 WHERE account_id=? AND jid=?`, accountID, jid)
 	return err
 }
 

@@ -90,15 +90,23 @@ func NewApp(cfg config.Config, mgrs map[string]*session.Manager, registry *accou
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.eventsReady = true
-	a.mgr.Client.AddEventHandler(a.handleEvent)
+	for id, mgr := range a.mgrs {
+		accountID := id
+		mgr.Client.AddEventHandler(func(raw any) { a.handleEventAccount(accountID, raw) })
+	}
 	if err := a.restartHotelRuntime(); err != nil {
 		a.emitActivity("Operação hoteleira", err.Error(), "error")
 	} else {
 		a.emitActivity("Operação hoteleira", "Motor operacional carregado no WhatsApp do Tino", "success")
 	}
 	a.emitStatus()
-	if a.mgr.Client.Store.ID != nil && !a.mgr.Client.IsLoggedIn() {
-		go a.connectPersistedSession()
+	for _, account := range a.accounts.List() {
+		if !account.Enabled {
+			continue
+		}
+		if mgr := a.mgrs[account.ID]; mgr != nil && mgr.Client.Store.ID != nil && !mgr.Client.IsLoggedIn() {
+			go a.connectPersistedSession(account.ID)
+		}
 	}
 	go a.updateLoop()
 }
@@ -156,15 +164,23 @@ func (a *App) runUpdateCheck() (string, error) {
 	return "Atualização " + next + " baixada; o Tino vai reiniciar para instalar", nil
 }
 
-func (a *App) connectPersistedSession() {
-	a.emitActivity("Conexão", "Reconectando a sessão salva do WhatsApp", "info")
-	if err := a.mgr.Connect(a.ctx, false); err != nil {
-		a.emitActivity("Conexão", err.Error(), "error")
-		a.emitStatus()
+func (a *App) connectPersistedSession(accountID string) {
+	mgr := a.mgrs[accountID]
+	if mgr == nil {
 		return
 	}
-	a.emitActivity("Conexão", "Sessão salva reconectada automaticamente", "success")
-	a.emitStatus()
+	label := accountID
+	if account, ok := a.accounts.Get(accountID); ok {
+		label = account.Label
+	}
+	a.emitActivity("Conexão", "Reconectando a sessão salva da conta "+label, "info")
+	if err := mgr.Connect(a.ctx, false); err != nil {
+		a.emitActivity("Conexão", label+": "+err.Error(), "error")
+		a.emitAccounts()
+		return
+	}
+	a.emitActivity("Conexão", "Conta "+label+" reconectada automaticamente", "success")
+	a.emitAccounts()
 }
 
 func (a *App) shutdown(context.Context) {
@@ -210,7 +226,15 @@ func (a *App) ResetSession() error {
 }
 
 func (a *App) ListChats(search string) ([]ConversationDTO, error) {
-	items, err := a.chats.Conversations(a.ctx, search)
+	return a.ListChatsAccount(accounts.Operacao, search)
+}
+
+func (a *App) ListChatsAccount(accountID, search string) ([]ConversationDTO, error) {
+	mgr := a.mgrs[accountID]
+	if mgr == nil {
+		mgr = a.mgr
+	}
+	items, err := a.chats.ConversationsAccount(a.ctx, accountID, search)
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +242,7 @@ func (a *App) ListChats(search string) ([]ConversationDTO, error) {
 	for _, c := range items {
 		name := c.Name
 		if jid, parseErr := types.ParseJID(c.JID); parseErr == nil && jid.Server != types.GroupServer {
-			if contact, contactErr := a.mgr.Client.Store.Contacts.GetContact(a.ctx, jid); contactErr == nil && contact.Found {
+			if contact, contactErr := mgr.Client.Store.Contacts.GetContact(a.ctx, jid); contactErr == nil && contact.Found {
 				for _, candidate := range []string{contact.BusinessName, contact.FullName, contact.PushName, contact.FirstName} {
 					if strings.TrimSpace(candidate) != "" {
 						name = strings.TrimSpace(candidate)
@@ -236,10 +260,14 @@ func (a *App) ListChats(search string) ([]ConversationDTO, error) {
 }
 
 func (a *App) GetMessages(jid string) ([]MessageDTO, error) {
-	if err := a.chats.MarkRead(a.ctx, jid); err != nil {
+	return a.GetMessagesAccount(accounts.Operacao, jid)
+}
+
+func (a *App) GetMessagesAccount(accountID, jid string) ([]MessageDTO, error) {
+	if err := a.chats.MarkReadAccount(a.ctx, accountID, jid); err != nil {
 		return nil, err
 	}
-	items, err := a.chats.Messages(a.ctx, jid, 300)
+	items, err := a.chats.MessagesAccount(a.ctx, accountID, jid, 300)
 	if err != nil {
 		return nil, err
 	}
@@ -261,8 +289,18 @@ func (a *App) GetMessages(jid string) ([]MessageDTO, error) {
 }
 
 func (a *App) SendMessage(jidRaw, text string) error {
-	if err := a.ensureConnected(); err != nil {
-		return err
+	return a.SendMessageAccount(accounts.Operacao, jidRaw, text)
+}
+
+func (a *App) SendMessageAccount(accountID, jidRaw, text string) error {
+	mgr := a.mgrs[accountID]
+	if mgr == nil {
+		return errors.New("conta desconhecida: " + accountID)
+	}
+	if !mgr.Client.IsLoggedIn() {
+		if err := mgr.ConnectWithQR(a.ctx, false, nil); err != nil {
+			return err
+		}
 	}
 	jid, err := types.ParseJID(jidRaw)
 	if err != nil {
@@ -275,15 +313,15 @@ func (a *App) SendMessage(jidRaw, text string) error {
 	if text == "" {
 		return errors.New("a mensagem está vazia")
 	}
-	resp, err := a.mgr.Client.SendMessage(a.ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
+	resp, err := mgr.Client.SendMessage(a.ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
 	if err != nil {
 		return err
 	}
 	evt := &events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: jid, IsFromMe: true, IsGroup: jid.Server == types.GroupServer}, ID: resp.ID, Timestamp: time.Now()}, Message: &waE2E.Message{Conversation: proto.String(text)}}
-	if err := a.chats.SaveEvent(a.ctx, evt, false); err != nil {
+	if err := a.chats.SaveEventAccount(a.ctx, accountID, evt, false); err != nil {
 		return err
 	}
-	wailsRuntime.EventsEmit(a.ctx, "chats:changed", map[string]string{"jid": jid.String()})
+	wailsRuntime.EventsEmit(a.ctx, "chats:changed", map[string]string{"jid": jid.String(), "accountId": accountID})
 	return nil
 }
 
@@ -370,7 +408,7 @@ func (a *App) persistMedia(id, ext string, data []byte) (string, error) {
 	return path, os.WriteFile(path, data, 0600)
 }
 
-func (a *App) cacheMessageMedia(evt *events.Message) {
+func (a *App) cacheMessageMedia(accountID string, evt *events.Message) {
 	if evt == nil || evt.Message == nil {
 		return
 	}
@@ -396,14 +434,18 @@ func (a *App) cacheMessageMedia(evt *events.Message) {
 	if media == nil {
 		return
 	}
-	data, err := a.mgr.Client.Download(context.Background(), media)
+	mgr := a.mgrs[accountID]
+	if mgr == nil {
+		mgr = a.mgr
+	}
+	data, err := mgr.Client.Download(context.Background(), media)
 	if err != nil {
 		return
 	}
 	path, err := a.persistMedia(string(evt.Info.ID), ext, data)
 	if err == nil {
-		_ = a.chats.SaveMediaPath(context.Background(), string(evt.Info.ID), path)
-		wailsRuntime.EventsEmit(a.ctx, "chats:changed", map[string]string{"jid": evt.Info.Chat.String()})
+		_ = a.chats.SaveMediaPath(context.Background(), accountID+":"+string(evt.Info.ID), path)
+		wailsRuntime.EventsEmit(a.ctx, "chats:changed", map[string]string{"jid": evt.Info.Chat.String(), "accountId": accountID})
 	}
 }
 
@@ -570,7 +612,11 @@ func (a *App) restartHotelRuntime() error {
 		a.botError = err.Error()
 		return err
 	}
-	runtime, err := openHotelRuntime(a.ctx, a.cfg.DataDir, a.version, settings, a.mgr.Client, func(ctx context.Context, jid string) error {
+	clients := map[string]*whatsmeow.Client{}
+	for id, mgr := range a.mgrs {
+		clients[id] = mgr.Client
+	}
+	runtime, err := openHotelRuntime(a.ctx, a.cfg.DataDir, a.version, settings, clients, a.accounts, func(ctx context.Context, jid string) error {
 		if err := a.chats.MarkUnread(ctx, jid); err != nil {
 			return err
 		}
@@ -645,15 +691,17 @@ func (a *App) emitActivity(title, message, level string) {
 	}
 }
 
-func (a *App) handleEvent(raw any) {
+func (a *App) handleEvent(raw any) { a.handleEventAccount(accounts.Operacao, raw) }
+
+func (a *App) handleEventAccount(accountID string, raw any) {
 	switch evt := raw.(type) {
 	case *events.Message:
 		if !chat.IsPrivateChat(evt.Info.Chat.String()) {
 			return
 		}
-		if err := a.chats.SaveEvent(context.Background(), evt, true); err == nil {
+		if err := a.chats.SaveEventAccount(context.Background(), accountID, evt, true); err == nil {
 			wailsRuntime.EventsEmit(a.ctx, "chats:changed", map[string]string{"jid": evt.Info.Chat.String()})
-			go a.cacheMessageMedia(evt)
+			go a.cacheMessageMedia(accountID, evt)
 		}
 	case *events.ChatPresence:
 		wailsRuntime.EventsEmit(a.ctx, "chats:presence", map[string]string{"jid": evt.Chat.String(), "state": string(evt.State), "media": string(evt.Media)})

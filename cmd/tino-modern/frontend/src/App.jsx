@@ -10,7 +10,7 @@ import {
 import {
   ChooseCSV, ChooseWorkspace, Connect, ExportAudit, GetCapabilities, GetFlow,
   GetMessages, GetStatus, ListChats, ResetSession, RunBatch, SaveCapabilities,
-  GetAccounts, ConnectAccount, ResetAccountSession, SetAccountEnabled, CheckForUpdate,
+  GetAccounts, ConnectAccount, ResetAccountSession, SetAccountEnabled, CheckForUpdate, SetAccountPermission, GetAccountAudit, ListChatsAccount, GetMessagesAccount, SendMessageAccount,
   SaveFlow, SendMessage, SendAttachment, StartFlow, TestFlow, GetAIStatus, ConfigureAI, ConfigureGroq, TestAI, SuggestAIReply, PreviewCommercialAI,
   GetControlPanel, LoginControlPanel, DisconnectControlPanel, OpenControlPanel
   , ExportOperationalPDF, FinanceDashboard, GetReceiptPreview, ListAdvances,
@@ -81,7 +81,7 @@ export default function App() {
       <header className="topbar"><div><span className="eyebrow">CENTRAL DE COMUNICAÇÃO</span><h1>{active?.[1]}</h1></div><div className="top-actions"><button className="icon-button" title="Ajuda"><CircleHelp/></button><StatusPill status={status}/></div></header>
       <div className="content">
         {status.botText && <div className="info-strip"><Bot/><span>{status.botText}</span></div>}
-        {page === 'conversations' && <Conversations status={status} qr={qr} busy={busy} connect={connect} reset={reset} refreshStatus={refreshStatus} notify={notify}/>}
+        {page === 'conversations' && <Conversations status={status} qr={qr} busy={busy} connect={connect} reset={reset} refreshStatus={refreshStatus} notify={notify} accounts={accounts}/>}
         {page === 'contacts' && <Contacts busy={busy} run={run} notify={notify}/>}
         {page === 'operations' && <OperationsPage notify={notify}/>}
         {page === 'assistant' && <AssistantOps notify={notify}/>}
@@ -99,7 +99,7 @@ function StatusPill({ status }) {
   return <div className={`status-pill ${status.authenticated ? 'online' : status.sessionSaved ? 'warning' : ''}`}><span className="dot"/><div><b>{status.text}</b><small>Perfil {status.profile}</small></div></div>
 }
 
-function Conversations({ status, qr: qrEvent, busy, connect, reset, refreshStatus, notify }) {
+function Conversations({ status, qr: qrEvent, busy, connect, reset, refreshStatus, notify, accounts }) {
   const qr = qrEvent?.accountId === 'operacao' ? qrEvent.qr : ''
   if (!status.authenticated) return <div className="pairing-grid">
     <section className="hero-card"><div className="hero-icon"><MessageCircle/></div><span className="section-kicker">PRIMEIRO ACESSO</span><h2>Conecte seu WhatsApp</h2><p>Vincule sua conta com segurança. Depois da autenticação, suas conversas aparecem neste mesmo espaço.</p>
@@ -112,24 +112,28 @@ function Conversations({ status, qr: qrEvent, busy, connect, reset, refreshStatu
       <div className="info-strip"><ShieldCheck/><span>O Tino não solicita sua senha e mantém a sessão somente neste computador.</span></div>
     </section>
   </div>
-  return <ChatWorkspace notify={notify}/>
+  return <ChatWorkspace notify={notify} accounts={accounts}/>
 }
 
-function ChatWorkspace({ notify }) {
+function ChatWorkspace({ notify, accounts }) {
+  const comercialReady = accounts?.find(a=>a.id==='comercial')?.authenticated
+  const [accountId,setAccountId]=useState(null)
+  const account = accountId || (comercialReady ? 'comercial' : 'operacao')
+  const accountRef=useRef(account); accountRef.current=account
   const [search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[chats,setChats]=useState([]),[selected,setSelected]=useState(null),[messages,setMessages]=useState([]),[text,setText]=useState(''),[sending,setSending]=useState(false),[suggesting,setSuggesting]=useState(false),[typing,setTyping]=useState(false),[live,setLive]=useState(true),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('')
   const scrollRef=useRef(null),stickRef=useRef(true),selectedRef=useRef(null),refreshSeq=useRef(0)
   selectedRef.current=selected
   const refresh=async(markRead=false)=>{
     const seq=++refreshSeq.current
     try{
-      const fresh=await ListChats(search)||[]
+      const fresh=await ListChatsAccount(accountRef.current,search)||[]
       if(seq!==refreshSeq.current)return
       setChats(fresh)
       const current=selectedRef.current
       if(current){
         const updated=fresh.find(c=>c.JID===current.JID)||current
         setSelected(updated)
-        const next=await GetMessages(current.JID)||[]
+        const next=await GetMessagesAccount(accountRef.current,current.JID)||[]
         if(seq===refreshSeq.current)setMessages(next)
       }
       setLive(true)
@@ -137,10 +141,11 @@ function ChatWorkspace({ notify }) {
     }catch(e){setLive(false);setLoadError(String(e));if(markRead)notify(String(e),'error')}
     finally{setLoading(false)}
   }
-  useEffect(()=>{refresh();const offChanged=EventsOn('chats:changed',()=>refresh());const offPresence=EventsOn('chats:presence',evt=>{if(evt?.jid===selectedRef.current?.JID)setTyping(evt.state==='composing')});const timer=setInterval(()=>refresh(),15000);return()=>{offChanged();offPresence();clearInterval(timer)}},[search])
+  useEffect(()=>{setSelected(null);selectedRef.current=null;setMessages([]);refresh()},[account])
+  useEffect(()=>{refresh();const offChanged=EventsOn('chats:changed',evt=>{if(!evt?.accountId||evt.accountId===accountRef.current)refresh()});const offPresence=EventsOn('chats:presence',evt=>{if(evt?.jid===selectedRef.current?.JID)setTyping(evt.state==='composing')});const timer=setInterval(()=>refresh(),15000);return()=>{offChanged();offPresence();clearInterval(timer)}},[search])
   useEffect(()=>{const el=scrollRef.current;if(!el)return;if(stickRef.current||messages.at(-1)?.FromMe)requestAnimationFrame(()=>el.scrollTo({top:el.scrollHeight,behavior:'smooth'}))},[messages])
-  const open=async c=>{setSelected(c);selectedRef.current=c;stickRef.current=true;try{setMessages(await GetMessages(c.JID)||[]);setChats(await ListChats(search)||[])}catch(e){notify(String(e),'error')}}
-  const send=async()=>{if(!selected||!text.trim())return;const body=text.trim();setSending(true);try{await SendMessage(selected.JID,body);setText('');stickRef.current=true;await refresh()}catch(e){notify(String(e),'error')}finally{setSending(false)}}
+  const open=async c=>{setSelected(c);selectedRef.current=c;stickRef.current=true;try{setMessages(await GetMessagesAccount(accountRef.current,c.JID)||[]);setChats(await ListChatsAccount(accountRef.current,search)||[])}catch(e){notify(String(e),'error')}}
+  const send=async()=>{if(!selected||!text.trim())return;const body=text.trim();setSending(true);try{await SendMessageAccount(accountRef.current,selected.JID,body);setText('');stickRef.current=true;await refresh()}catch(e){notify(String(e),'error')}finally{setSending(false)}}
   const attach=async()=>{if(!selected||sending)return;setSending(true);try{await SendAttachment(selected.JID,text.trim());setText('');stickRef.current=true;await refresh()}catch(e){if(String(e))notify(String(e),'error')}finally{setSending(false)}}
   const suggest=async()=>{if(!selected||suggesting)return;const target=selected.JID;const original=text;setSuggesting(true);try{const draft=await SuggestAIReply(target);if(selectedRef.current?.JID===target)setText(current=>current===original?draft:current)}catch(e){notify(String(e),'error')}finally{setSuggesting(false)}}
   const onKeyDown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}}
@@ -150,6 +155,7 @@ function ChatWorkspace({ notify }) {
     <section className="wa-sidebar">
       <header className="wa-list-head"><div><span className="wa-title">Conversas</span><small>{chats.length} atendimentos</small></div><div className="wa-head-actions"><button title="Atualizar conversas" onClick={()=>refresh(true)}><RefreshCw/></button><button title="Mais opções"><MoreHorizontal/></button></div></header>
       <div className="wa-search"><Search/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar ou iniciar nova conversa"/></div>
+      <div className="wa-filters"><button className={account==='comercial'?'active':''} onClick={()=>setAccountId('comercial')}>Comercial</button><button className={account==='operacao'?'active':''} onClick={()=>setAccountId('operacao')}>Operação</button></div>
       <div className="wa-filters"><button className={filter==='all'?'active':''} onClick={()=>setFilter('all')}>Todas</button><button className={filter==='unread'?'active':''} onClick={()=>setFilter('unread')}>Não lidas {unreadTotal>0&&<span>{unreadTotal}</span>}</button><button className={filter==='groups'?'active':''} onClick={()=>setFilter('groups')}>Grupos</button></div>
       <div className="wa-conversation-list">{loading&&<div className="wa-list-state" role="status"><LoaderCircle className="spin"/><span>Carregando conversas…</span></div>}{!loading&&loadError&&!chats.length&&<div className="wa-list-state error" role="alert"><X/><b>Não foi possível sincronizar</b><button onClick={()=>{setLoading(true);refresh(true)}}>Tentar novamente</button></div>}{visible.map(c=><button key={c.JID} className={selected?.JID===c.JID?'selected':''} onClick={()=>open(c)}><ChatAvatar chat={c}/><span className="wa-conversation-copy"><span className="wa-row-top"><b>{displayChatName(c)}</b><time>{chatTime(c.LastAt)}</time></span><span className="wa-row-bottom"><small>{c.LastMessage||'Sem mensagens de texto'}</small>{c.Unread>0&&<span className="wa-unread">{c.Unread}</span>}</span></span></button>)}{!loading&&!loadError&&!visible.length&&<Empty icon={MessageCircle} title="Nenhuma conversa encontrada" text="Tente outro filtro ou aguarde a sincronização."/>}</div>
     </section>
@@ -268,12 +274,12 @@ function AccountsPanel({ notify, accounts, setAccounts, qr }) {
   }
   const permissionLabels = { atendimento: 'Atendimento', orcamento: 'Orçamento', criar_pre_reserva: 'Criar pré-reserva', aprovar: 'Aprovar', comandos: 'Comandos', financeiro: 'Financeiro', alertas_internos: 'Alertas internos', envio_proativo: 'Envio proativo', responder_desconhecido: 'Responder desconhecido' }
   return <div className="stack">
-    <section className="panel"><div className="section-title"><div><h3>Dois números, um banco</h3><span>Comercial atende o hóspede; Operação cuida do interno. Os dois leem e escrevem no mesmo banco do hotel. Nesta etapa a conta Comercial já pareia e conecta; o roteamento por permissão entra na próxima.</span></div></div></section>
+    <section className="panel"><div className="section-title"><div><h3>Dois números, um banco</h3><span>Comercial atende o hóspede; Operação cuida do interno. Os dois leem e escrevem no mesmo banco do hotel. Cada conta só processa o que a permissão dela permite, e mudar um toggle vale na hora, sem reiniciar. Aprovação continua no Comercial; a Operação recebe só a cópia informativa.</span></div></div></section>
     <div className="module-grid">{accounts.map(account => <article className="module-card" key={account.id}>
       <div className="module-top"><div className="panel-icon small"><MessageCircle/></div><span className={`tag ${account.authenticated ? 'ready' : 'planned'}`}>{account.text}</span></div>
       <h4>{account.label}{account.phone ? ` · +${account.phone}` : ''}</h4>
       <p>{account.id === 'comercial' ? 'Número divulgado aos hóspedes: atendimento, orçamento e aprovação.' : 'Número interno: comandos, financeiro e alertas. Desconhecido recebe silêncio.'}</p>
-      <div className="permission-list">{Object.entries(permissionLabels).map(([id, label]) => <label key={id}><input type="checkbox" checked={!!account.permissions?.[id]} readOnly/><span>{label}</span></label>)}</div>
+      <div className="permission-list">{Object.entries(permissionLabels).map(([id, label]) => <label key={id}><input type="checkbox" checked={!!account.permissions?.[id]} onChange={e=>act('perm-'+account.id+'-'+id,()=>SetAccountPermission(account.id,id,e.target.checked),'Permissão atualizada: vale na hora')}/><span>{label}</span></label>)}</div>
       {qr?.accountId === account.id && qr.qr && !account.authenticated && <div className="qr-stage ready"><img src={qr.qr} alt={`QR Code da conta ${account.label}`}/></div>}
       <div className="button-row">
         <button className={`switch ${account.enabled ? 'on' : ''}`} aria-label={`Ligar conta ${account.label}`} onClick={() => act('toggle-' + account.id, () => SetAccountEnabled(account.id, !account.enabled))}><span/></button>
@@ -281,7 +287,15 @@ function AccountsPanel({ notify, accounts, setAccounts, qr }) {
         <button className="secondary" disabled={!!busy} onClick={() => { if (window.confirm(`Remover a sessão local da conta ${account.label}? O histórico será preservado.`)) act('reset-' + account.id, () => ResetAccountSession(account.id), 'Sessão removida') }}><RefreshCw/>Novo QR</button>
       </div>
     </article>)}</div>
+    <AuditList notify={notify}/>
   </div>
+}
+
+function AuditList({ notify }) {
+  const [items,setItems]=useState([])
+  useEffect(()=>{GetAccountAudit().then(setItems).catch(()=>{})},[])
+  if(!items.length) return null
+  return <section className="panel"><div className="section-title"><div><h3>Auditoria de permissões</h3><span>Últimas mudanças de conta e permissão</span></div></div><div className="permission-list">{items.slice(0,20).map((x,i)=><div className="role-title" key={i}><span className="avatar"><ShieldCheck/></span><div><h3>{x.accountId} · {x.change}</h3><p>{x.at} · por {x.actor}</p></div></div>)}</div></section>
 }
 
 function ControlPanelSettings({notify}) {

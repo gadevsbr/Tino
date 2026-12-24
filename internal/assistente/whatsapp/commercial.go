@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gadevsbr/tino/internal/accounts"
 	"github.com/gadevsbr/tino/internal/assistente/bills"
 	"github.com/gadevsbr/tino/internal/assistente/bitz"
 	"github.com/gadevsbr/tino/internal/assistente/catalog"
@@ -241,6 +242,14 @@ func commercialContact(cfg commercial.Config, contact string) string {
 
 func (s *Service) handleCommercialOperator(ctx context.Context, account, operator, messageID, text string, product *waE2E.ProductMessage, chat types.JID) bool {
 	if s.commercial == nil || s.catalog == nil {
+		return false
+	}
+	if !s.bitzApprovalCommand(ctx, operator, text) && !s.paymentConfirmationCommand(ctx, operator, text) && !s.can(accounts.CapGuestService) {
+		n := utils.Normalize(text)
+		if strings.HasPrefix(n, "comercial") || n == "sair atendimento" || strings.Contains(n, "catalogo") || strings.Contains(n, "testar atendimento") {
+			s.refuse(ctx, chat, "atendimento")
+			return true
+		}
 		return false
 	}
 	n := utils.Normalize(text)
@@ -565,7 +574,7 @@ func (s *Service) handleGuestAs(ctx context.Context, account, stateContact, disp
 			return
 		}
 	}
-	if len(result.Categories) > 0 {
+	if len(result.Categories) > 0 && s.can(accounts.CapQuote) {
 		if err := s.sendQuoteProducts(ctx, account, stateContact, messageID, chat, result.Categories); err != nil {
 			s.commercial.RecordFailure(ctx, "catalog", account, stateContact, err)
 			slog.Error("commercial catalog delivery incomplete")
@@ -606,6 +615,9 @@ func (s *Service) waitGuestReply(ctx context.Context, chat types.JID) bool {
 }
 
 func (s *Service) queuePreReservation(ctx context.Context, account, contact, messageID string, chat types.JID) (bitz.Job, error) {
+	if !s.can(accounts.CapCreatePreReserve) {
+		return bitz.Job{}, errors.New("esta conta não tem permissão para criar pré-reserva")
+	}
 	jobID := transportMessageKey("bitz", account, contact, messageID)
 	job, claimed, err := s.bitzJobs.Claim(ctx, jobID, account, contact, chat.ToNonAD().String())
 	if err != nil {
@@ -647,11 +659,13 @@ func (s *Service) runPreReservation(job bitz.Job, chat types.JID, request commer
 			s.commercial.RecordFailure(ctx, "bitz", account, contact, runErr)
 			details := strings.Replace(preReservationNotice(job.Code, contact, request), "✅ *Pré-reserva criada no Bitz*", "📋 *Dados para pré-reserva manual*", 1)
 			notice := "⚠️ *A automação do Bitz não concluiu*\n\n" + details + "\n\nMotivo técnico: " + operatorSafeBitzError(runErr)
-			for _, phone := range s.reservationOperatorPhones(publicCfg.ApproverPhone) {
+			phones := s.reservationOperatorPhones(publicCfg.ApproverPhone)
+			for _, phone := range phones {
 				if err := s.sendTextToPhone(ctx, phone, notice); err != nil {
 					slog.Error("Bitz failure notice delivery failed", "error", err)
 				}
 			}
+			s.sendApprovalCopy(ctx, phones, notice)
 			if s.markUnread != nil {
 				_ = s.markUnread(ctx, chat.String())
 			}
@@ -663,7 +677,8 @@ func (s *Service) runPreReservation(job bitz.Job, chat types.JID, request commer
 			return
 		}
 		notice := preReservationNotice(job.Code, contact, request)
-		for _, phone := range s.reservationOperatorPhones(cfg.ApproverPhone) {
+		phones := s.reservationOperatorPhones(cfg.ApproverPhone)
+		for _, phone := range phones {
 			if err := s.sendTextToPhone(ctx, phone, notice); err != nil {
 				slog.Error("Bitz approval notice delivery failed", "error", err)
 				if s.markUnread != nil {
@@ -671,6 +686,7 @@ func (s *Service) runPreReservation(job bitz.Job, chat types.JID, request commer
 				}
 			}
 		}
+		s.sendApprovalCopy(ctx, phones, notice)
 	}()
 }
 

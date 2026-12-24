@@ -24,6 +24,7 @@ import (
 	_ "modernc.org/sqlite"
 	qrCode "rsc.io/qr"
 
+	"github.com/gadevsbr/tino/internal/accounts"
 	"github.com/gadevsbr/tino/internal/assistente/advances"
 	"github.com/gadevsbr/tino/internal/assistente/app"
 	"github.com/gadevsbr/tino/internal/assistente/authorization"
@@ -71,11 +72,56 @@ type Service struct {
 	handlerID        uint32
 	markUnread       func(context.Context, string) error
 	guestReplyDelay  time.Duration
+	accountID        string
+	accountLabel     string
+	permissions      func() accounts.Account
+	approvalCopyPeer *Service
 }
 
 func (s *Service) IsAuthorizedNumber(number string) bool { return s.auth.Allowed(number) }
 
 func (s *Service) SetMarkUnread(fn func(context.Context, string) error) { s.markUnread = fn }
+
+// SetAccount binds this service to one WhatsApp account (Comercial or
+// Operação). Permissions are read live on every message, so toggling them in
+// the UI takes effect immediately, without restarting.
+func (s *Service) SetAccount(id, label string, permissions func() accounts.Account) {
+	s.accountID, s.accountLabel, s.permissions = id, label, permissions
+}
+
+// SetApprovalCopyPeer registers the other account's service, which receives
+// an informative copy of approval requests. Replying to the copy approves
+// nothing: approval only happens on the account with the approve capability.
+func (s *Service) SetApprovalCopyPeer(peer *Service) { s.approvalCopyPeer = peer }
+
+func (s *Service) account() accounts.Account {
+	if s.permissions == nil {
+		// Single-account mode (CLI/tests): everything allowed, as before.
+		perms := map[string]bool{}
+		for _, capability := range accounts.Capabilities {
+			perms[capability] = true
+		}
+		return accounts.Account{ID: s.accountID, Label: s.accountLabel, Enabled: true, Permissions: perms}
+	}
+	return s.permissions()
+}
+
+func (s *Service) can(capability string) bool { return s.account().Can(capability) }
+
+// sendApprovalCopy forwards an informative copy of an approval request to
+// the operators through the peer account, when that account is connected.
+func (s *Service) sendApprovalCopy(ctx context.Context, phones []string, notice string) {
+	peer := s.approvalCopyPeer
+	if peer == nil || peer.client == nil || !peer.client.IsConnected() || !peer.client.IsLoggedIn() {
+		return
+	}
+	copy := "📋 *Cópia informativa — solicitação de aprovação*\nResponda no número Comercial para aprovar; responder aqui não aprova nada.\n\n" + notice
+	for _, phone := range phones {
+		if err := peer.sendTextToPhone(ctx, phone, copy); err != nil {
+			slog.Error("approval copy delivery failed", "error", err)
+		}
+	}
+}
 
 func New(ctx context.Context, cfg config.Config, domainDB *sql.DB, application *app.App) (*Service, error) {
 	if cfg.DNSServer != "" {
@@ -202,6 +248,23 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
+// Exported wrappers so the two-account runtime can bind internal callbacks
+// to the Operação service after both services are created.
+func (s *Service) RunBackupExported(ctx context.Context) (string, error) { return s.runBackup(ctx) }
+func (s *Service) BackupStatusExported(ctx context.Context) (string, error) {
+	return s.backupStatus(ctx)
+}
+func (s *Service) HealthExported(ctx context.Context) string { return s.health(ctx) }
+func (s *Service) AuthorizeExported(ctx context.Context, number, name string) (bool, error) {
+	return s.auth.Add(ctx, number, name)
+}
+func (s *Service) ListGroupsExported(ctx context.Context) ([]app.GroupOption, error) {
+	return s.listGroups(ctx)
+}
+func (s *Service) SendReportsExported(ctx context.Context, kind string, phones, groupIDs []string) (string, error) {
+	return s.sendReportsTo(ctx, kind, phones, groupIDs)
+}
+
 func (s *Service) runBackup(ctx context.Context) (string, error) {
 	path, err := s.backup.Run(ctx, time.Now())
 	if err != nil {
@@ -252,7 +315,7 @@ func (s *Service) runScheduled(ctx context.Context, now time.Time) {
 	if _, err := s.app.RunRoomSchedule(ctx, now); err != nil {
 		slog.Error("scheduled room statuses", "error", err)
 	}
-	if s.client != nil && s.client.IsConnected() && s.client.IsLoggedIn() {
+	if s.can(accounts.CapInternalAlerts) && s.client != nil && s.client.IsConnected() && s.client.IsLoggedIn() {
 		phone, pending, err := s.app.CheckinReminder(ctx, now)
 		if err != nil {
 			slog.Error("checkin reminder", "error", err)
@@ -284,7 +347,7 @@ func (s *Service) runScheduled(ctx context.Context, now time.Time) {
 			s.markSetting(ctx, "backup:"+date)
 		}
 	}
-	if local.Hour() >= s.cfg.DailySummaryHour && !s.settingDone(ctx, "summary:"+date) {
+	if s.can(accounts.CapInternalAlerts) && local.Hour() >= s.cfg.DailySummaryHour && !s.settingDone(ctx, "summary:"+date) {
 		roomsText, err1 := s.app.Handle(ctx, "system-summary", "summary-rooms-"+date, "status")
 		cashText, err2 := s.app.Handle(ctx, "system-summary", "summary-cash-"+date, "caixa hoje")
 		if err1 != nil || err2 != nil {
@@ -339,6 +402,33 @@ func (s *Service) Close() {
 	}
 }
 
+func (s *Service) knownGuest(ctx context.Context, account, contact string) bool {
+	var n int
+	err := s.domainDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM commercial_contacts WHERE account=? AND contact=?`, account, contact).Scan(&n)
+	return err == nil && n > 0
+}
+
+// refuse tells an authorized operator why this account will not run the
+// command, naming the account that can. Guests never get a refusal: on an
+// account without guest service they get silence.
+func (s *Service) refuse(ctx context.Context, chat types.JID, capability string) {
+	label := s.accountLabel
+	if label == "" {
+		label = "esta conta"
+	}
+	s.replyText(ctx, chat, "🚫 A conta "+label+" não tem permissão para isso ("+capability+"). Ajuste em Central de recursos > Contas do WhatsApp ou use a outra conta.")
+}
+
+func financeText(text string) bool {
+	n := strings.ToLower(text)
+	for _, word := range []string{"caixa", "vale", "extrato", "comprovante", "conta a pagar", "contas a pagar", "boleto"} {
+		if strings.Contains(n, word) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) onEvent(raw any) {
 	switch raw.(type) {
 	case *events.Connected:
@@ -348,6 +438,9 @@ func (s *Service) onEvent(raw any) {
 	}
 	evt, ok := raw.(*events.Message)
 	if !ok || !processableMessage(evt) {
+		return
+	}
+	if !s.account().Enabled {
 		return
 	}
 	selfChat := isSelfChat(s.client.Store.ID, s.client.Store.LID, evt.Info.Chat, evt.Info.IsFromMe)
@@ -404,6 +497,14 @@ func (s *Service) onEvent(raw any) {
 			return
 		}
 		if !operator {
+			if !s.can(accounts.CapGuestService) {
+				// Silence: this account does not serve guests (e.g. an
+				// unknown number writing to Operação).
+				return
+			}
+			if !s.can(accounts.CapAnswerUnknown) && !s.knownGuest(ctx, account, contact) {
+				return
+			}
 			if imageMessage != nil || document != nil {
 				handled, proofErr := s.handleCommercialProof(ctx, account, contact, contact, string(evt.Info.ID), evt.Info.Chat, imageMessage, document)
 				if proofErr != nil {
@@ -427,7 +528,25 @@ func (s *Service) onEvent(raw any) {
 				return
 			}
 		}
+		if (s.bitzApprovalCommand(ctx, sender, text) || s.paymentConfirmationCommand(ctx, sender, text)) && !s.can(accounts.CapApprove) {
+			s.replyText(ctx, evt.Info.Chat, "📋 Isso aqui é só a cópia informativa. A aprovação continua no número Comercial — responder nesta conta não aprova nada.")
+			return
+		}
 		if s.handleCommercialOperator(ctx, account, sender, string(evt.Info.ID), text, product, evt.Info.Chat) {
+			return
+		}
+		// Finance and internal commands are permission-gated per account,
+		// before any of their handlers run.
+		if (document != nil || imageMessage != nil || financeText(text) || bills.IsCommand(text)) && !s.can(accounts.CapFinance) && !s.can(accounts.CapCommands) {
+			s.refuse(ctx, evt.Info.Chat, "financeiro/comandos")
+			return
+		}
+		if financeText(text) && !s.can(accounts.CapFinance) {
+			s.refuse(ctx, evt.Info.Chat, "financeiro")
+			return
+		}
+		if isCashReceiptImage(imageMessage) && !s.can(accounts.CapFinance) {
+			s.refuse(ctx, evt.Info.Chat, "financeiro")
 			return
 		}
 		if isCashReceiptImage(imageMessage) {
@@ -540,6 +659,10 @@ func (s *Service) onEvent(raw any) {
 				slog.Error("send advances report", "error", err)
 				_, _ = s.sendMessage(ctx, evt.Info.Chat, &waE2E.Message{Conversation: proto.String("❌ Não foi possível gerar o PDF de vales.")})
 			}
+			return
+		}
+		if !s.can(accounts.CapCommands) && !s.can(accounts.CapFinance) {
+			s.refuse(ctx, evt.Info.Chat, "comandos")
 			return
 		}
 		reply, err := s.app.Handle(ctx, sender, string(evt.Info.ID), text)

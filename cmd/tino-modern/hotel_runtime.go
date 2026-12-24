@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gadevsbr/tino/internal/accounts"
 	"github.com/gadevsbr/tino/internal/assistente/advances"
 	assistapp "github.com/gadevsbr/tino/internal/assistente/app"
 	"github.com/gadevsbr/tino/internal/assistente/backup"
@@ -33,6 +34,7 @@ import (
 type hotelRuntime struct {
 	db         *sql.DB
 	service    *assistwa.Service
+	services   map[string]*assistwa.Service
 	cancel     context.CancelFunc
 	dataDir    string
 	zone       *time.Location
@@ -52,7 +54,7 @@ type hotelRuntime struct {
 	client     *whatsmeow.Client
 }
 
-func openHotelRuntime(parent context.Context, dataDir, version string, settings capability.Settings, client *whatsmeow.Client, markUnread func(context.Context, string) error) (*hotelRuntime, error) {
+func openHotelRuntime(parent context.Context, dataDir, version string, settings capability.Settings, clients map[string]*whatsmeow.Client, registry *accounts.Registry, markUnread func(context.Context, string) error) (*hotelRuntime, error) {
 	location, err := time.LoadLocation("America/Sao_Paulo")
 	if err != nil {
 		location = time.Local
@@ -96,14 +98,41 @@ func openHotelRuntime(parent context.Context, dataDir, version string, settings 
 		return groq.Converse(ctx, req)
 	}
 	application.EnableGuestAssistant(assist)
-	service, err := assistwa.NewWithClient(parent, cfg, db, application, client)
-	if err != nil {
-		_ = db.Close()
-		return nil, err
+	// One service per WhatsApp account over the same operational database.
+	// Permissions are read live from the registry on every message.
+	services := map[string]*assistwa.Service{}
+	for _, account := range registry.List() {
+		client := clients[account.ID]
+		if client == nil {
+			continue
+		}
+		svc, err := assistwa.NewWithClient(parent, cfg, db, application, client)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		accountID := account.ID
+		svc.SetAccount(account.ID, account.Label, func() accounts.Account {
+			current, _ := registry.Get(accountID)
+			return current
+		})
+		svc.SetMarkUnread(markUnread)
+		svc.SetGuestAssistant(assist)
+		services[account.ID] = svc
 	}
-	service.SetMarkUnread(markUnread)
-	service.SetGuestAssistant(assist)
+	service := services[accounts.Operacao]
+	if service == nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("conta Operação sem cliente WhatsApp")
+	}
+	if comercial := services[accounts.Comercial]; comercial != nil {
+		comercial.SetApprovalCopyPeer(service)
+	}
+	// Internal operations/messaging callbacks belong to Operação.
+	application.EnableOperations(service.RunBackupExported, service.BackupStatusExported, service.HealthExported)
+	application.EnableMessaging(service.AuthorizeExported, service.ListGroupsExported, service.SendReportsExported)
 	ctx, cancel := context.WithCancel(parent)
+	// Scheduler (alerts, summary, backup) runs once, on Operação.
 	service.StartAttached(ctx)
 	commercialService, err := commercial.New(parent, db, func(context.Context, string, string, string) (commercial.QuoteReply, error) {
 		return commercial.QuoteReply{}, nil
@@ -121,7 +150,7 @@ func openHotelRuntime(parent context.Context, dataDir, version string, settings 
 		_ = db.Close()
 		return nil, err
 	}
-	runtime := &hotelRuntime{db: db, service: service, cancel: cancel, dataDir: operationsDir, zone: location, rooms: roomRepo, cash: cashRepo, advances: advanceRepo, extratos: extratos.NewRepository(db), reports: reports.New(location), commercial: commercialService, catalog: catalogRepo, backup: backup.New(db, operationsDir, cfg.BackupRetentionDays, location), bitz: bitz.NewStore(filepath.Join(operationsDir, "bitz-config.json")), panel: controlpanel.NewStore(filepath.Join(dataDir, "control-panel.json")), version: version, client: client}
+	runtime := &hotelRuntime{db: db, service: service, services: services, cancel: cancel, dataDir: operationsDir, zone: location, rooms: roomRepo, cash: cashRepo, advances: advanceRepo, extratos: extratos.NewRepository(db), reports: reports.New(location), commercial: commercialService, catalog: catalogRepo, backup: backup.New(db, operationsDir, cfg.BackupRetentionDays, location), bitz: bitz.NewStore(filepath.Join(operationsDir, "bitz-config.json")), panel: controlpanel.NewStore(filepath.Join(dataDir, "control-panel.json")), version: version, client: clients[accounts.Operacao]}
 	go runtime.runControlPanel(ctx)
 	return runtime, nil
 }
@@ -215,8 +244,8 @@ func (r *hotelRuntime) Close() {
 	if r.cancel != nil {
 		r.cancel()
 	}
-	if r.service != nil {
-		r.service.Close()
+	for _, svc := range r.services {
+		svc.Close()
 	}
 	if r.db != nil {
 		_ = r.db.Close()

@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"github.com/gadevsbr/tino/internal/accounts"
 	"github.com/gadevsbr/tino/internal/session"
 	"github.com/skip2/go-qrcode"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -129,15 +128,14 @@ func (a *App) ResetAccountSession(id string) error {
 		return err
 	}
 	_ = a.accounts.SetPhone(id, "")
-	if id == accounts.Operacao {
-		mgr.Client.AddEventHandler(a.handleEvent)
-		if err := a.restartHotelRuntime(); err != nil {
-			return fmt.Errorf("reiniciar motor operacional: %w", err)
-		}
-		a.mu.Lock()
-		a.flowStarted = false
-		a.mu.Unlock()
+	accountID := id
+	mgr.Client.AddEventHandler(func(raw any) { a.handleEventAccount(accountID, raw) })
+	if err := a.restartHotelRuntime(); err != nil {
+		return fmt.Errorf("reiniciar motor operacional: %w", err)
 	}
+	a.mu.Lock()
+	a.flowStarted = false
+	a.mu.Unlock()
 	a.emitActivity("Sessão", "Credenciais da conta "+account.Label+" removidas; histórico preservado", "info")
 	a.emitAccounts()
 	return nil
@@ -162,4 +160,19 @@ func (a *App) SetAccountPermission(id, capability string, allowed bool) error {
 	}
 	a.emitAccounts()
 	return nil
+}
+
+type AccountAuditDTO struct {
+	AccountID string `json:"accountId"`
+	Actor     string `json:"actor"`
+	Change    string `json:"change"`
+	At        string `json:"at"`
+}
+
+func (a *App) GetAccountAudit() []AccountAuditDTO {
+	out := []AccountAuditDTO{}
+	for _, entry := range a.accounts.Audit() {
+		out = append(out, AccountAuditDTO{AccountID: entry.AccountID, Actor: entry.Actor, Change: entry.Change, At: entry.At.Format("2006-01-02 15:04:05")})
+	}
+	return out
 }

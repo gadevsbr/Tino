@@ -1,5 +1,14 @@
 # Estado
 
+## Etapa 84 - Dois WhatsApps, fatias 2+3: roteamento por permissão e UI v0.20.0
+
+- Um serviço do assistente por conta sobre o mesmo banco operacional; permissões lidas ao vivo do registro a cada mensagem, toggle na UI vale na hora.
+- Comercial: atendimento, orçamento (produtos), criar pré-reserva e aprovação. Operação: comandos, financeiro, alertas internos; desconhecido recebe silêncio e aprovação nela é só cópia informativa (responder na cópia não aprova; a solicitação chega nas duas contas). Operador pedindo na conta errada recebe recusa nomeando a conta.
+- Scheduler (alertas, resumo, backup) roda uma vez, na Operação. Histórico de conversas separado por conta com seletor Comercial/Operação; envio manual sai pela conta selecionada.
+- UI: toggles de permissão editáveis nos cartões das contas e lista de auditoria das mudanças.
+- Falta a fatia 4: validação real com o número comercial pareado, fluxo cruzado ponta a ponta.
+
+
 ## Etapa 83 - Botão Buscar atualização v0.19.2
 
 - A checagem automática só rodava na abertura; com o Tino aberto desde antes da release, ele nunca procurava atualização. Agora checa na abertura e a cada 6 horas, e há botão "Buscar atualização" no rodapé da barra lateral, que sempre responde o resultado (já está na mais recente, baixando/instalando ou o erro).
