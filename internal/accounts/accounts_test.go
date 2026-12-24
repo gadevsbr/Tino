@@ -72,3 +72,27 @@ func TestSamePhoneOnBothAccountsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestHomeAccountPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "whatsapp-accounts.json")
+	registry, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registry.HomeAccount() != "" {
+		t.Fatal("home deve nascer automática")
+	}
+	if err := registry.SetHomeAccount(Operacao, "ui"); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.SetHomeAccount("inventada", "ui"); err == nil {
+		t.Fatal("conta desconhecida deve falhar")
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.HomeAccount() != Operacao {
+		t.Fatalf("home não persistiu: %q", reopened.HomeAccount())
+	}
+}

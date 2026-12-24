@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 85 - Conta padrão da home v0.20.1
+
+- Na tela Contas do WhatsApp, escolha de qual conta as conversas aparecem ao abrir a home (Conversas): Automático (Comercial pareada, senão Operação), Comercial ou Operação. Preferência persistida no registro de contas, com auditoria; o seletor da tela de Conversas continua trocando na hora.
+
+
 ## Etapa 84 - Dois WhatsApps, fatias 2+3: roteamento por permissão e UI v0.20.0
 
 - Um serviço do assistente por conta sobre o mesmo banco operacional; permissões lidas ao vivo do registro a cada mensagem, toggle na UI vale na hora.

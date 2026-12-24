@@ -176,3 +176,13 @@ func (a *App) GetAccountAudit() []AccountAuditDTO {
 	}
 	return out
 }
+
+func (a *App) GetHomeAccount() string { return a.accounts.HomeAccount() }
+
+func (a *App) SetHomeAccount(id string) error {
+	if err := a.accounts.SetHomeAccount(id, "ui"); err != nil {
+		return err
+	}
+	a.emitAccounts()
+	return nil
+}

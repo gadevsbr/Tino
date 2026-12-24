@@ -63,8 +63,9 @@ type AuditEntry struct {
 }
 
 type fileShape struct {
-	Accounts []Account    `json:"accounts"`
-	Audit    []AuditEntry `json:"audit"`
+	Accounts    []Account    `json:"accounts"`
+	Audit       []AuditEntry `json:"audit"`
+	HomeAccount string       `json:"homeAccount,omitempty"`
 }
 
 // Presets returns the two accounts with their starting permissions. Approval
@@ -258,4 +259,24 @@ func (r *Registry) Audit() []AuditEntry {
 	out := append([]AuditEntry(nil), r.data.Audit...)
 	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	return out
+}
+
+// HomeAccount is which account's conversations open by default on the app
+// home (Conversas). Empty means automatic: Comercial when paired, else
+// Operação.
+func (r *Registry) HomeAccount() string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.data.HomeAccount
+}
+
+func (r *Registry) SetHomeAccount(id, actor string) error {
+	if id != "" && id != Comercial && id != Operacao {
+		return fmt.Errorf("conta desconhecida: %s", id)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.data.HomeAccount = id
+	r.data.Audit = append(r.data.Audit, AuditEntry{AccountID: id, Actor: actor, Change: "conta da home: " + id, At: time.Now()})
+	return r.saveLocked()
 }

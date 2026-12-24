@@ -10,7 +10,7 @@ import {
 import {
   ChooseCSV, ChooseWorkspace, Connect, ExportAudit, GetCapabilities, GetFlow,
   GetMessages, GetStatus, ListChats, ResetSession, RunBatch, SaveCapabilities,
-  GetAccounts, ConnectAccount, ResetAccountSession, SetAccountEnabled, CheckForUpdate, SetAccountPermission, GetAccountAudit, ListChatsAccount, GetMessagesAccount, SendMessageAccount,
+  GetAccounts, ConnectAccount, ResetAccountSession, SetAccountEnabled, CheckForUpdate, SetAccountPermission, GetAccountAudit, GetHomeAccount, SetHomeAccount, ListChatsAccount, GetMessagesAccount, SendMessageAccount,
   SaveFlow, SendMessage, SendAttachment, StartFlow, TestFlow, GetAIStatus, ConfigureAI, ConfigureGroq, TestAI, SuggestAIReply, PreviewCommercialAI,
   GetControlPanel, LoginControlPanel, DisconnectControlPanel, OpenControlPanel
   , ExportOperationalPDF, FinanceDashboard, GetReceiptPreview, ListAdvances,
@@ -118,7 +118,9 @@ function Conversations({ status, qr: qrEvent, busy, connect, reset, refreshStatu
 function ChatWorkspace({ notify, accounts }) {
   const comercialReady = accounts?.find(a=>a.id==='comercial')?.authenticated
   const [accountId,setAccountId]=useState(null)
-  const account = accountId || (comercialReady ? 'comercial' : 'operacao')
+  const [homeAccount,setHomeAccount]=useState('')
+  useEffect(()=>{GetHomeAccount().then(setHomeAccount).catch(()=>{})},[])
+  const account = accountId || homeAccount || (comercialReady ? 'comercial' : 'operacao')
   const accountRef=useRef(account); accountRef.current=account
   const [search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[chats,setChats]=useState([]),[selected,setSelected]=useState(null),[messages,setMessages]=useState([]),[text,setText]=useState(''),[sending,setSending]=useState(false),[suggesting,setSuggesting]=useState(false),[typing,setTyping]=useState(false),[live,setLive]=useState(true),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('')
   const scrollRef=useRef(null),stickRef=useRef(true),selectedRef=useRef(null),refreshSeq=useRef(0)
@@ -264,6 +266,8 @@ function Capabilities({ notify, accounts, setAccounts, qr }) {
 
 function AccountsPanel({ notify, accounts, setAccounts, qr }) {
   const [busy, setBusy] = useState('')
+  const [homeAccount, setHomeAccountState] = useState('')
+  useEffect(()=>{GetHomeAccount().then(setHomeAccountState).catch(()=>{})},[])
   const refresh = () => GetAccounts().then(setAccounts).catch(e => notify(String(e), 'error'))
   useEffect(() => { refresh() }, [])
   const act = async (name, action, success) => {
@@ -274,7 +278,12 @@ function AccountsPanel({ notify, accounts, setAccounts, qr }) {
   }
   const permissionLabels = { atendimento: 'Atendimento', orcamento: 'Orçamento', criar_pre_reserva: 'Criar pré-reserva', aprovar: 'Aprovar', comandos: 'Comandos', financeiro: 'Financeiro', alertas_internos: 'Alertas internos', envio_proativo: 'Envio proativo', responder_desconhecido: 'Responder desconhecido' }
   return <div className="stack">
-    <section className="panel"><div className="section-title"><div><h3>Dois números, um banco</h3><span>Comercial atende o hóspede; Operação cuida do interno. Os dois leem e escrevem no mesmo banco do hotel. Cada conta só processa o que a permissão dela permite, e mudar um toggle vale na hora, sem reiniciar. Aprovação continua no Comercial; a Operação recebe só a cópia informativa.</span></div></div></section>
+    <section className="panel"><div className="section-title"><div><h3>Dois números, um banco</h3><span>Comercial atende o hóspede; Operação cuida do interno. Os dois leem e escrevem no mesmo banco do hotel. Cada conta só processa o que a permissão dela permite, e mudar um toggle vale na hora, sem reiniciar. Aprovação continua no Comercial; a Operação recebe só a cópia informativa.</span></div></div>
+      <div className="button-row"><span>Conversas na home do app:</span>
+        {[['','Automático'],['comercial','Comercial'],['operacao','Operação']].map(([id,label])=><button key={id||'auto'} className={homeAccount===id?'primary':'secondary'} disabled={busy==='home'} onClick={async()=>{setBusy('home');try{await SetHomeAccount(id);setHomeAccountState(id);notify('Conta da home atualizada')}catch(e){notify(String(e),'error')}finally{setBusy('')}}}>{label}</button>)}
+      </div>
+      <p>É a conta cujas conversas aparecem ao abrir a tela de Conversas. Automático usa a Comercial quando pareada, senão a Operação. Dá pra trocar na hora pelo seletor da própria tela.</p>
+    </section>
     <div className="module-grid">{accounts.map(account => <article className="module-card" key={account.id}>
       <div className="module-top"><div className="panel-icon small"><MessageCircle/></div><span className={`tag ${account.authenticated ? 'ready' : 'planned'}`}>{account.text}</span></div>
       <h4>{account.label}{account.phone ? ` · +${account.phone}` : ''}</h4>
