@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.20.0
+  VERSION: 0.20.1
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Dois WhatsApps no mesmo banco, fatias 2+3: cada conta só processa o que a permissão dela permite. Comercial atende o hóspede, orça, cria pré-reserva e aprova; Operação roda comandos, financeiro e alertas, desconhecido nela recebe silêncio e a solicitação de aprovação chega nela só como cópia informativa. Toggles de permissão editáveis em Central de recursos > Contas do WhatsApp, valendo na hora, com auditoria das mudanças e seletor de conta nas conversas.
+          Na tela Contas do WhatsApp, escolha de qual conta as conversas aparecem ao abrir a home do app: Automático (Comercial quando pareada, senão Operação), Comercial ou Operação. A preferência fica salva e o seletor da tela de Conversas continua trocando na hora.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
