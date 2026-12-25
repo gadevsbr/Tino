@@ -37,6 +37,7 @@ type Task struct {
 	By       string    `json:"by,omitempty"`
 	Started  time.Time `json:"started,omitempty"`
 	Finished time.Time `json:"finished,omitempty"`
+	Release  string    `json:"release,omitempty"` // released|failed: ...
 }
 
 type QueueItem struct {
@@ -46,6 +47,7 @@ type QueueItem struct {
 	Period   string `json:"period,omitempty"`
 	State    string `json:"state"`
 	By       string `json:"by,omitempty"`
+	Release  string `json:"release,omitempty"`
 }
 
 type fileShape struct {
@@ -131,7 +133,7 @@ func (s *Store) Queue(snapshot bitz.PanelSnapshot, today string) []QueueItem {
 		}
 		item := QueueItem{Room: room.Number, Category: room.Category, Kind: kind, Period: room.Period, State: "pending"}
 		if task, ok := tasks[room.Number]; ok {
-			item.State, item.By = task.State, task.By
+			item.State, item.By, item.Release = task.State, task.By, task.Release
 		}
 		items = append(items, item)
 	}
@@ -210,5 +212,16 @@ func (s *Store) Tasks(today string) []Task {
 func (s *Store) ClearHistory() error {
 	file := s.load()
 	file.Tasks = nil
+	return s.save(file)
+}
+
+// SetRelease records the Bitz write outcome for a finished room.
+func (s *Store) SetRelease(room int, date, release string) error {
+	file := s.load()
+	for i := range file.Tasks {
+		if file.Tasks[i].Room == room && file.Tasks[i].Date == date {
+			file.Tasks[i].Release = release
+		}
+	}
 	return s.save(file)
 }

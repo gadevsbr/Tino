@@ -38,11 +38,15 @@ func (r *ScraplingRunner) Probe(ctx context.Context, cfg Config, password string
 }
 
 func (r *ScraplingRunner) run(parent context.Context, mode string, cfg Config, password string, req ReservationRequest) (ScraplingResult, error) {
+	return r.runRoom(parent, mode, cfg, password, req, 0)
+}
+
+func (r *ScraplingRunner) runRoom(parent context.Context, mode string, cfg Config, password string, req ReservationRequest, room int) (ScraplingResult, error) {
 	var result ScraplingResult
 	if password == "" {
 		return result, errors.New("senha Bitz vazia")
 	}
-	if mode != "login" && mode != "rooms" && (len(req.Categories) < 1 || len(req.Categories) > 6) {
+	if mode != "login" && mode != "rooms" && mode != "release_room" && (len(req.Categories) < 1 || len(req.Categories) > 6) {
 		return result, errors.New("a pré-reserva exige de 1 a 6 quartos")
 	}
 	browser, err := browserPath()
@@ -63,7 +67,7 @@ func (r *ScraplingRunner) run(parent context.Context, mode string, cfg Config, p
 		"mode": mode, "url": cfg.BaseURL, "username": cfg.Username,
 		"password": password, "cpf": cfg.BotCPF, "browser": browser,
 		"checkin": req.CheckIn, "checkout": req.CheckOut, "categories": categories,
-		"allowed_rooms": allowedRooms,
+		"allowed_rooms": allowedRooms, "room": room,
 	})
 	if err != nil {
 		return result, err
@@ -86,8 +90,8 @@ func (r *ScraplingRunner) run(parent context.Context, mode string, cfg Config, p
 	if runErr != nil || !result.OK {
 		return result, scraplingError(result)
 	}
-	expected := map[string]string{"login": "authenticated", "probe": "verified_without_save", "create": "saved", "rooms": "panel_read"}[mode]
-	if result.Code != expected || (mode == "create" && result.Reference == "") || (mode != "login" && mode != "rooms" && len(result.Rooms) != len(categories)) {
+	expected := map[string]string{"login": "authenticated", "probe": "verified_without_save", "create": "saved", "rooms": "panel_read", "release_room": "room_released"}[mode]
+	if result.Code != expected || (mode == "create" && result.Reference == "") || (mode != "login" && mode != "rooms" && mode != "release_room" && len(result.Rooms) != len(categories)) {
 		return result, errors.New("Bitz: confirmação incompleta; confira o Bitz antes de repetir")
 	}
 	return result, nil

@@ -632,6 +632,9 @@ func (a *App) restartHotelRuntime() error {
 		_, err := a.syncPanelRooms(ctx)
 		return err
 	}
+	runtime.onRoomDone = func(ctx context.Context, room int) error {
+		return a.releaseRoomInBitz(ctx, room)
+	}
 	a.hotel = runtime
 	a.botError = ""
 	return nil

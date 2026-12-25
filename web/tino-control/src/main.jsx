@@ -38,7 +38,7 @@ function Housekeeping({ onLogout }) {
     {item.state === "pending" && <button className="primary" disabled={busy === item.room} onClick={() => act(item.room, "room_assume")}>Assumir</button>}
     {item.state === "assumed" && item.by_name === data?.me && <button className="primary" disabled={busy === item.room} onClick={() => act(item.room, "room_done")}>Marcar limpo</button>}
     {item.state === "assumed" && item.by_name !== data?.me && <small>Com {item.by_name}</small>}
-    {item.state === "done" && <small>Limpo por {item.by_name}</small>}</article>;
+    {item.state === "done" && <small>Limpo por {item.by_name}{item.release_status === "released" ? " · liberado no Bitz" : item.release_status ? " · Bitz: " + item.release_status : ""}</small>}</article>;
   return <main className="login-shell"><section className="login-card" style={{maxWidth:720,width:"100%"}}><Brand/>
     <div className="login-copy"><span className="eyebrow">GOVERNANÇA</span><h1>Olá, {data?.me || ""}</h1><p>{free.length} na fila · {mine.length} com você · {done.length} limpos hoje</p></div>
     <button className="primary" disabled={busy === -1} onClick={async () => { setBusy(-1); setError(""); try { await refreshScenario(); setError("Atualizando o cenário no Bitz… pode levar 1 minuto."); setTimeout(refresh, 15000); setTimeout(refresh, 45000); } catch (err) { setError(err.message); } finally { setBusy(0); } }}>{busy === -1 ? "Pedindo atualização…" : "Atualizar cenário"}</button>
@@ -103,6 +103,6 @@ function GovernanceAdmin() {
     </tbody></table>
     <div className="table-title"><div><h2>Fila de hoje</h2><p>{queue.filter(item => item.state !== "done").length} pendentes · {queue.filter(item => item.state === "done").length} limpos</p></div><button className="logout" disabled={busy} onClick={async () => { if (!confirm("Limpar a fila e todo o histórico de governança para testar do zero? As camareiras cadastradas ficam.")) return; setBusy(true); try { await resetGovernance(); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); } }}>Limpar fila e histórico</button></div>
     <table><thead><tr><th>UH</th><th>Tipo</th><th>Estado</th></tr></thead><tbody>
-      {queue.length ? queue.map(item => <tr key={item.room}><td>{item.room} {item.category}</td><td>{item.kind === "checkin" ? "Entrada hoje" : item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}</td><td>{item.state === "done" ? `Limpo por ${item.by_name}` : item.state === "assumed" ? `Com ${item.by_name}` : "Na fila"}</td></tr>) : <tr><td colSpan="3" className="empty-cell">Nenhum quarto na fila. A fila vem da leitura do painel UH pelo Tino do desktop.</td></tr>}
+      {queue.length ? queue.map(item => <tr key={item.room}><td>{item.room} {item.category}</td><td>{item.kind === "checkin" ? "Entrada hoje" : item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}</td><td>{item.state === "done" ? `Limpo por ${item.by_name}${item.release_status === "released" ? " · liberado no Bitz" : item.release_status ? " · Bitz: " + item.release_status : ""}` : item.state === "assumed" ? `Com ${item.by_name}` : "Na fila"}</td></tr>) : <tr><td colSpan="3" className="empty-cell">Nenhum quarto na fila. A fila vem da leitura do painel UH pelo Tino do desktop.</td></tr>}
     </tbody></table></section>;
 }

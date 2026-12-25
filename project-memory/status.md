@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 98 - Fatia 3: limpo libera no Bitz v0.22.5
+
+- Marcar limpo no painel das camareiras libera o quarto no Bitz: cinza SUJO pelo Disponibilizar individual, bandeira SUJO pela aba Limpar e Disponibilizar em massa, com releitura de conferência. Cinza de manutenção nunca é tocado. Resultado (liberado/falha) aparece na fila.
+
+
 ## Etapa 97 - Atualizar cenário pelas camareiras v0.22.4
 
 - Botão "Atualizar cenário" no painel das camareiras força a leitura do painel UH do Bitz pelo desktop (comando panel_refresh), sem esperar o ciclo de 30 minutos.

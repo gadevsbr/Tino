@@ -57,6 +57,8 @@ type hotelRuntime struct {
 	client     *whatsmeow.Client
 	// onPanelRefresh re-reads the Bitz UH panel on demand (housekeeper button).
 	onPanelRefresh func(context.Context) error
+	// onRoomDone releases the room in Bitz after housekeeping.
+	onRoomDone func(context.Context, int) error
 }
 
 func openHotelRuntime(parent context.Context, dataDir, version string, settings capability.Settings, clients map[string]*whatsmeow.Client, registry *accounts.Registry, markUnread func(context.Context, string) error) (*hotelRuntime, error) {
@@ -243,7 +245,17 @@ func (r *hotelRuntime) executePanelCommand(ctx context.Context, command controlp
 		if command.Action == "room_assume" {
 			return store.Assume(room, command.Account, today, time.Now().In(r.zone))
 		}
-		return store.Done(room, command.Account, today, time.Now().In(r.zone))
+		if err := store.Done(room, command.Account, today, time.Now().In(r.zone)); err != nil {
+			return err
+		}
+		if r.onRoomDone != nil {
+			if err := r.onRoomDone(ctx, room); err != nil {
+				_ = store.SetRelease(room, today, "failed: "+err.Error())
+				return err
+			}
+			_ = store.SetRelease(room, today, "released")
+		}
+		return nil
 	default:
 		return fmt.Errorf("comando do painel não permitido: %s", command.Action)
 	}
@@ -289,7 +301,7 @@ func (r *hotelRuntime) governanceSnapshot() controlpanel.Governance {
 	out.ReadAt = snapshot.ReadAt.Format(time.RFC3339)
 	today := time.Now().In(r.zone).Format("2006-01-02")
 	for _, item := range store.Queue(snapshot, today) {
-		out.Queue = append(out.Queue, controlpanel.GovernanceItem{Room: item.Room, Category: item.Category, Kind: item.Kind, Period: item.Period, State: item.State, By: item.By})
+		out.Queue = append(out.Queue, controlpanel.GovernanceItem{Room: item.Room, Category: item.Category, Kind: item.Kind, Period: item.Period, State: item.State, By: item.By, Release: item.Release})
 	}
 	return out
 }

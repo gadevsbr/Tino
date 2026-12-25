@@ -156,3 +156,27 @@ func (a *App) RemoveHousekeeper(name string) error {
 	}
 	return governance.NewStore(a.hotel.dataDir).RemoveHousekeeper(name)
 }
+
+// releaseRoomInBitz frees the room in Bitz after housekeeping marked it
+// clean, then mirrors the fresh panel into the room map.
+func (a *App) releaseRoomInBitz(ctx context.Context, room int) error {
+	runtime := a.hotel
+	if runtime == nil {
+		return errors.New("motor do hotel ainda não iniciou")
+	}
+	cfg, password, err := runtime.bitz.Credentials(ctx)
+	if err != nil {
+		return err
+	}
+	snapshot, err := bitz.NewBrowserRunner().ReleaseRoom(ctx, cfg, password, room)
+	if err != nil {
+		return err
+	}
+	_ = bitz.NewPanelStore(runtime.dataDir).Save(snapshot, "")
+	for _, item := range snapshot.Rooms {
+		if status, ok := panelStatus(item.Status); ok {
+			_, _ = runtime.rooms.ApplyPanelStatus(ctx, item.Number, status)
+		}
+	}
+	return nil
+}

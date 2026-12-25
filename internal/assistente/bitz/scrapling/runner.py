@@ -55,6 +55,9 @@ class Flow:
         if r['mode'] == 'rooms':
             self.read_panel(page)
             return
+        if r['mode'] == 'release_room':
+            self.release_room(page)
+            return
 
         self.stage = 'identity'
         modal = page.locator('#modal-reserva')
@@ -275,9 +278,113 @@ class Flow:
         rooms = data.get('rooms') or []
         if len(rooms) < 40:
             raise FlowError('panel_grid_incomplete')
+        self.panel_data = {'rooms': rooms, 'counters': data.get('counters') or {}}
         self.result = {'ok': True, 'stage': 'panel', 'code': 'panel_read',
-                       'panel': {'rooms': rooms, 'counters': data.get('counters') or {}}}
+                       'panel': self.panel_data}
 
+
+    def _room_state(self, number):
+        for room in self.panel_data['rooms']:
+            if room['number'] == number:
+                return room
+        raise FlowError('room_not_found')
+
+    def _click_text(self, page, label):
+        return page.evaluate("""(label) => {
+          const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          const els = [...document.querySelectorAll('button, a, [role=button], .btn')];
+          const el = els.find(e => norm(e.innerText || e.textContent) === label && e.offsetParent !== null);
+          if (!el) return false;
+          el.click();
+          return true;
+        }""", label.lower())
+
+    def _confirm_if_asked(self, page):
+        page.wait_for_timeout(1200)
+        for label in ('sim', 'confirmar', 'ok', 'disponibilizar', 'limpeza em massa'):
+            # Only confirm inside a visible modal/dialog, never the side panel.
+            clicked = page.evaluate("""(label) => {
+              const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+              const dialogs = [...document.querySelectorAll('.modal.show, .swal2-container, [role=dialog]')].filter(d => d.offsetParent !== null);
+              for (const d of dialogs) {
+                const el = [...d.querySelectorAll('button, a, .btn')].find(e => norm(e.innerText || e.textContent) === label);
+                if (el) { el.click(); return true; }
+              }
+              return false;
+            }""", label)
+            if clicked:
+                page.wait_for_timeout(1500)
+                return
+
+    def release_room(self, page):
+        """Housekeeper marked the room clean: release it in Bitz.
+        Grey-dirty: Disponibilizar on the card. Dirty flag: mass
+        'Limpar e Disponibilizar'. Maintenance grey is never touched."""
+        number = int(self.request['room'])
+        self.read_panel(page)
+        room = self._room_state(number)
+        title = (room.get('title') or '').lower()
+        if room['status'] == 'interditado' and 'sujo' not in title:
+            raise FlowError('maintenance_block')
+        if room['status'] == 'interditado':
+            self.stage = 'release_disponibilizar'
+            clicked = page.evaluate("""(number) => {
+              for (const h of document.querySelectorAll('h3')) {
+                if (h.textContent.trim().startsWith(String(number))) { h.click(); return true; }
+              }
+              return false;
+            }""", number)
+            if not clicked:
+                raise FlowError('room_card_not_found')
+            page.wait_for_timeout(1500)
+            if not self._click_text(page, 'Disponibilizar'):
+                raise FlowError('disponibilizar_not_found')
+            self._confirm_if_asked(page)
+            page.wait_for_timeout(2000)
+            self.read_panel(page)
+            room = self._room_state(number)
+            if room['status'] == 'interditado':
+                raise FlowError('still_interdicted')
+        if room.get('dirty'):
+            self.stage = 'release_clean'
+            opened = page.evaluate("""() => {
+              const els = [...document.querySelectorAll('[title], [data-original-title], button, a')];
+              const el = els.find(e => /a[cç][oõ]es de uh em massa/i.test(e.getAttribute('title') || e.getAttribute('data-original-title') || ''));
+              if (!el) return false;
+              el.click();
+              return true;
+            }""")
+            if not opened:
+                raise FlowError('mass_actions_not_found')
+            page.wait_for_timeout(1500)
+            self._click_text(page, 'Limpar e Disponibilizar')
+            page.wait_for_timeout(1000)
+            checked = page.evaluate("""(number) => {
+              const boxes = [...document.querySelectorAll('input[type=checkbox]')];
+              for (const box of boxes) {
+                let node = box;
+                for (let i = 0; i < 5 && node; i++) {
+                  node = node.parentElement;
+                  if (node && new RegExp('(^|\\D)' + number + '(\\D|$)').test(node.innerText || '') && (node.innerText || '').length < 60) {
+                    if (!box.checked) box.click();
+                    return box.checked;
+                  }
+                }
+              }
+              return false;
+            }""", number)
+            if not checked:
+                raise FlowError('room_checkbox_not_found')
+            if not self._click_text(page, 'Limpeza em Massa'):
+                raise FlowError('mass_clean_not_found')
+            self._confirm_if_asked(page)
+            page.wait_for_timeout(2000)
+            self.read_panel(page)
+            room = self._room_state(number)
+            if room.get('dirty'):
+                raise FlowError('still_dirty')
+        self.result = {'ok': True, 'stage': 'panel', 'code': 'room_released',
+                       'panel': self.panel_data}
 
     def verify_model(self, page, selected, categories):
         state = page.evaluate('''()=>{const r=vueReserva.reserva;return {
@@ -296,9 +403,9 @@ class Flow:
 
 
 def execute(request):
-    if request.get('mode') not in ('login', 'probe', 'create', 'rooms'):
+    if request.get('mode') not in ('login', 'probe', 'create', 'rooms', 'release_room'):
         return {'ok': False, 'stage': 'input', 'code': 'invalid_mode'}
-    if request['mode'] not in ('login', 'rooms'):
+    if request['mode'] not in ('login', 'rooms', 'release_room'):
         try:
             start = datetime.strptime(request['checkin'], '%d/%m/%Y')
             end = datetime.strptime(request['checkout'], '%d/%m/%Y')

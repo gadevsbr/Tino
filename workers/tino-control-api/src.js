@@ -171,8 +171,8 @@ async function syncBridge(request, env) {
     for (const item of (Array.isArray(data.governance.queue) ? data.governance.queue : []).slice(0, 100)) {
       const room = Math.trunc(Number(item.room) || 0);
       if (!room) continue;
-      statements.push(env.DB.prepare("INSERT INTO governance_queue(instance_id,room,category,kind,period,state,by_name,updated_at) VALUES(?,?,?,?,?,?,?,?)")
-        .bind(instanceId, room, clean(item.category, 20), clean(item.kind, 30), clean(item.period, 80), clean(item.state, 20) || "pending", clean(item.by, 100), now));
+      statements.push(env.DB.prepare("INSERT INTO governance_queue(instance_id,room,category,kind,period,state,by_name,release_status,updated_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(instanceId, room, clean(item.category, 20), clean(item.kind, 30), clean(item.period, 80), clean(item.state, 20) || "pending", clean(item.by, 100), clean(item.release, 200), now));
     }
   }
   if (statements.length) await env.DB.batch(statements);
@@ -228,7 +228,7 @@ async function governance(request, env) {
   if (!session) return json({ error: "não autorizado" }, 401);
   const selected = (await env.DB.prepare("SELECT id FROM instances ORDER BY last_seen DESC LIMIT 1").first())?.id;
   if (!selected) return json({ instanceId: null, queue: [], me: session.sub });
-  const queue = await env.DB.prepare("SELECT room,category,kind,period,state,by_name FROM governance_queue WHERE instance_id=? ORDER BY CASE kind WHEN 'checkin' THEN 0 WHEN 'limpeza' THEN 1 ELSE 2 END, room").bind(selected).all();
+  const queue = await env.DB.prepare("SELECT room,category,kind,period,state,by_name,release_status FROM governance_queue WHERE instance_id=? ORDER BY CASE kind WHEN 'checkin' THEN 0 WHEN 'limpeza' THEN 1 ELSE 2 END, room").bind(selected).all();
   return json({ instanceId: selected, me: session.sub, queue: queue.results });
 }
 

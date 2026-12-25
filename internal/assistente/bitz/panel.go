@@ -139,3 +139,21 @@ func (s *PanelStore) Photo(date string) (PanelSnapshot, bool) {
 	snapshot, ok := s.load().Photo[date]
 	return snapshot, ok
 }
+
+// ReleaseRoom frees a room in Bitz after housekeeping marked it clean:
+// Disponibilizar for grey-dirty, mass clean for the dirty flag. Returns the
+// fresh panel snapshot read after the write.
+func (r *ScraplingRunner) ReleaseRoom(ctx context.Context, cfg Config, password string, room int) (PanelSnapshot, error) {
+	result, err := r.runRoom(ctx, "release_room", cfg, password, ReservationRequest{}, room)
+	if err != nil {
+		return PanelSnapshot{}, err
+	}
+	snapshot := result.Panel
+	snapshot.ReadAt = time.Now()
+	sort.Slice(snapshot.Rooms, func(i, j int) bool { return snapshot.Rooms[i].Number < snapshot.Rooms[j].Number })
+	for i := range snapshot.Rooms {
+		snapshot.Rooms[i].Justification, snapshot.Rooms[i].Period = parsePanelTitle(snapshot.Rooms[i].Title)
+		snapshot.Rooms[i].Title = ""
+	}
+	return snapshot, nil
+}

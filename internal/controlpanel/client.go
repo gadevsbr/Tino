@@ -57,6 +57,7 @@ type GovernanceItem struct {
 	Period   string `json:"period,omitempty"`
 	State    string `json:"state"`
 	By       string `json:"by,omitempty"`
+	Release  string `json:"release,omitempty"`
 }
 
 type Governance struct {
