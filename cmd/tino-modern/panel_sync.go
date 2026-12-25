@@ -7,6 +7,7 @@ import (
 
 	"github.com/gadevsbr/tino/internal/assistente/bitz"
 	"github.com/gadevsbr/tino/internal/assistente/rooms"
+	"github.com/gadevsbr/tino/internal/governance"
 )
 
 // panelStatus maps a Bitz panel status onto the local room map. The panel is
@@ -120,4 +121,38 @@ func (a *App) SyncPanelNow() (PanelSnapshotDTO, error) {
 		return PanelSnapshotDTO{}, err
 	}
 	return a.GetPanelSnapshot(), nil
+}
+
+type GovernanceDTO struct {
+	Housekeepers []string               `json:"housekeepers"`
+	Queue        []governance.QueueItem `json:"queue"`
+}
+
+func (a *App) GetGovernance() GovernanceDTO {
+	if a.hotel == nil {
+		return GovernanceDTO{}
+	}
+	store := governance.NewStore(a.hotel.dataDir)
+	dto := GovernanceDTO{}
+	for _, item := range store.Housekeepers() {
+		dto.Housekeepers = append(dto.Housekeepers, item.Name)
+	}
+	if snapshot, ok := bitz.NewPanelStore(a.hotel.dataDir).Latest(); ok {
+		dto.Queue = store.Queue(snapshot, time.Now().In(a.hotel.zone).Format("2006-01-02"))
+	}
+	return dto
+}
+
+func (a *App) AddHousekeeper(name, pin string) error {
+	if a.hotel == nil {
+		return errors.New("motor do hotel ainda não iniciou")
+	}
+	return governance.NewStore(a.hotel.dataDir).AddHousekeeper(name, pin)
+}
+
+func (a *App) RemoveHousekeeper(name string) error {
+	if a.hotel == nil {
+		return errors.New("motor do hotel ainda não iniciou")
+	}
+	return governance.NewStore(a.hotel.dataDir).RemoveHousekeeper(name)
 }

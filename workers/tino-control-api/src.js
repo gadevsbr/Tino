@@ -1,5 +1,5 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
-const ACTIONS = new Set(["pause", "resume", "takeover", "restart_quote", "complete"]);
+const ACTIONS = new Set(["pause", "resume", "takeover", "restart_quote", "complete", "room_assume", "room_done"]);
 const allowedAction = (value) => ACTIONS.has(value);
 const encoder = new TextEncoder();
 
@@ -126,11 +126,17 @@ async function login(request, env) {
   const attempt = await env.DB.prepare("SELECT attempts FROM auth_attempts WHERE id=? AND window_start=?").bind(attemptID, windowStart).first();
   if ((attempt?.attempts || 0) >= 8) return json({ error: "muitas tentativas; aguarde 15 minutos" }, 429);
   await env.DB.prepare("INSERT INTO auth_attempts(id,window_start,attempts) VALUES(?,?,1) ON CONFLICT(id) DO UPDATE SET window_start=excluded.window_start,attempts=CASE WHEN auth_attempts.window_start=excluded.window_start THEN auth_attempts.attempts+1 ELSE 1 END").bind(attemptID, windowStart).run();
-  if (!constantTimeEqual(username, env.DASHBOARD_USERNAME) || !constantTimeEqual(password, env.DASHBOARD_PASSWORD)) return json({ error: "usuário ou senha inválidos" }, 401);
+  if (!constantTimeEqual(username, env.DASHBOARD_USERNAME) || !constantTimeEqual(password, env.DASHBOARD_PASSWORD)) {
+    const pinHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(username.toLowerCase() + ":" + password))), byte => byte.toString(16).padStart(2, "0")).join("");
+    const housekeeper = await env.DB.prepare("SELECT instance_id,name FROM housekeepers WHERE lower(name)=lower(?) AND pin_hash=? ORDER BY updated_at DESC LIMIT 1").bind(username, pinHash).first();
+    if (!housekeeper) return json({ error: "usuário ou senha inválidos" }, 401);
+    await env.DB.prepare("DELETE FROM auth_attempts WHERE id=?").bind(attemptID).run();
+    return json({ token: await signSession(env.SESSION_SECRET, housekeeper.name, "camareira", 12 * 3600), username: housekeeper.name, role: "camareira", instanceId: housekeeper.instance_id, expiresIn: 12 * 3600 });
+  }
   await env.DB.prepare("DELETE FROM auth_attempts WHERE id=?").bind(attemptID).run();
   const role = data.purpose === "bridge" ? "bridge" : "dashboard";
   const lifetime = role === "bridge" ? 90 * 86400 : 12 * 3600;
-  return json({ token: await signSession(env.SESSION_SECRET, username, role, lifetime), username, expiresIn: lifetime });
+  return json({ token: await signSession(env.SESSION_SECRET, username, role, lifetime), username, role, expiresIn: lifetime });
 }
 
 async function syncBridge(request, env) {
@@ -158,6 +164,21 @@ async function syncBridge(request, env) {
     for (const failure of data.failures.slice(0, 500)) {
       statements.push(env.DB.prepare("INSERT OR IGNORE INTO failures(instance_id,source,source_id,contact,message,created_at) VALUES(?,?,?,?,?,?)")
         .bind(instanceId, clean(failure.Source, 30), Number(failure.id) || 0, clean(failure.Contact, 150), clean(failure.Message, 1000), clean(failure.CreatedAt, 40) || now));
+    }
+  }
+  if (plan.changed && data.governance && typeof data.governance === "object") {
+    statements.push(env.DB.prepare("DELETE FROM housekeepers WHERE instance_id=?").bind(instanceId));
+    for (const item of (Array.isArray(data.governance.housekeepers) ? data.governance.housekeepers : []).slice(0, 100)) {
+      const name = clean(item.name, 100), pinHash = clean(item.pinHash, 64).toLowerCase();
+      if (!name || !/^[a-f0-9]{64}$/.test(pinHash)) continue;
+      statements.push(env.DB.prepare("INSERT INTO housekeepers(instance_id,name,pin_hash,updated_at) VALUES(?,?,?,?)").bind(instanceId, name, pinHash, now));
+    }
+    statements.push(env.DB.prepare("DELETE FROM governance_queue WHERE instance_id=?").bind(instanceId));
+    for (const item of (Array.isArray(data.governance.queue) ? data.governance.queue : []).slice(0, 100)) {
+      const room = Math.trunc(Number(item.room) || 0);
+      if (!room) continue;
+      statements.push(env.DB.prepare("INSERT INTO governance_queue(instance_id,room,category,kind,period,state,by_name,updated_at) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(instanceId, room, clean(item.category, 20), clean(item.kind, 30), clean(item.period, 80), clean(item.state, 20) || "pending", clean(item.by, 100), now));
     }
   }
   if (statements.length) await env.DB.batch(statements);
@@ -208,6 +229,36 @@ async function createCommand(request, env) {
   return json({ id, status: "pending" }, 202);
 }
 
+async function governance(request, env) {
+  const session = await verifySession(env.SESSION_SECRET, bearer(request), "camareira") || await authorizeDashboard(request, env);
+  if (!session) return json({ error: "não autorizado" }, 401);
+  const selected = (await env.DB.prepare("SELECT id FROM instances ORDER BY last_seen DESC LIMIT 1").first())?.id;
+  if (!selected) return json({ instanceId: null, queue: [], me: session.sub });
+  const queue = await env.DB.prepare("SELECT room,category,kind,period,state,by_name FROM governance_queue WHERE instance_id=? ORDER BY CASE kind WHEN 'limpeza' THEN 0 ELSE 1 END, room").bind(selected).all();
+  return json({ instanceId: selected, me: session.sub, queue: queue.results });
+}
+
+async function governanceAction(request, env) {
+  const session = await verifySession(env.SESSION_SECRET, bearer(request), "camareira");
+  if (!session) return json({ error: "não autorizado" }, 401);
+  const data = await body(request), action = clean(data.action, 40);
+  if (action !== "room_assume" && action !== "room_done") return json({ error: "ação inválida" }, 400);
+  const room = Math.trunc(Number(data.room) || 0);
+  const selected = (await env.DB.prepare("SELECT id FROM instances ORDER BY last_seen DESC LIMIT 1").first())?.id;
+  if (!selected || !room) return json({ error: "quarto inválido" }, 400);
+  const item = await env.DB.prepare("SELECT state,by_name FROM governance_queue WHERE instance_id=? AND room=?").bind(selected, room).first();
+  if (!item) return json({ error: "quarto fora da fila" }, 404);
+  if (item.state === "done") return json({ error: "quarto já concluído" }, 409);
+  if (action === "room_assume" && item.state === "assumed" && item.by_name.toLowerCase() !== session.sub.toLowerCase()) return json({ error: `quarto já assumido por ${item.by_name}` }, 409);
+  const id = crypto.randomUUID(), now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO commands(id,instance_id,account,contact,action,status,created_at,updated_at) VALUES(?,?,?,?,?,'pending',?,?)").bind(id, selected, session.sub, String(room), action, now, now),
+    env.DB.prepare("INSERT INTO audit_log(instance_id,actor,action,account,contact,created_at) VALUES(?,?,?,?,?,?)").bind(selected, session.sub, action, session.sub, String(room), now),
+    env.DB.prepare("UPDATE governance_queue SET state=?,by_name=?,updated_at=? WHERE instance_id=? AND room=?").bind(action === "room_done" ? "done" : "assumed", session.sub, now, selected, room)
+  ]);
+  return json({ id, status: "pending" }, 202);
+}
+
 export { allowedAction, cleanHealth, constantTimeEqual, signSession, snapshotHash, syncPlan, verifySession };
 
 export default {
@@ -223,6 +274,8 @@ export default {
       if (!response && request.method === "POST" && ack) response = await ackCommand(request, env, ack[1]);
       else if (!response && request.method === "GET" && url.pathname === "/api/dashboard") response = await dashboard(request, env);
       else if (!response && request.method === "POST" && url.pathname === "/api/commands") response = await createCommand(request, env);
+      else if (!response && request.method === "GET" && url.pathname === "/api/governance") response = await governance(request, env);
+      else if (!response && request.method === "POST" && url.pathname === "/api/governance/action") response = await governanceAction(request, env);
       return cors(response || json({ error: "rota não encontrada" }, 404), request, env);
     } catch (error) {
       return cors(json({ error: error instanceof Error ? error.message : "erro interno" }, 500), request, env);

@@ -45,14 +45,35 @@ type Health struct {
 	LastBackup       string `json:"lastBackup"`
 }
 
+type GovernanceHousekeeper struct {
+	Name    string `json:"name"`
+	PinHash string `json:"pinHash"`
+}
+
+type GovernanceItem struct {
+	Room     int    `json:"room"`
+	Category string `json:"category"`
+	Kind     string `json:"kind"`
+	Period   string `json:"period,omitempty"`
+	State    string `json:"state"`
+	By       string `json:"by,omitempty"`
+}
+
+type Governance struct {
+	Housekeepers []GovernanceHousekeeper `json:"housekeepers"`
+	Queue        []GovernanceItem        `json:"queue"`
+	ReadAt       string                  `json:"readAt,omitempty"`
+}
+
 type Snapshot struct {
-	InstanceID   string    `json:"instanceId"`
-	Version      string    `json:"version"`
-	OnlineAt     string    `json:"onlineAt"`
-	SnapshotHash string    `json:"snapshotHash"`
-	Contacts     []Contact `json:"contacts"`
-	Failures     []Failure `json:"failures"`
-	Health       Health    `json:"health"`
+	InstanceID   string     `json:"instanceId"`
+	Version      string     `json:"version"`
+	OnlineAt     string     `json:"onlineAt"`
+	SnapshotHash string     `json:"snapshotHash"`
+	Contacts     []Contact  `json:"contacts"`
+	Failures     []Failure  `json:"failures"`
+	Health       Health     `json:"health"`
+	Governance   Governance `json:"governance"`
 }
 
 type Command struct {
@@ -158,11 +179,12 @@ func (c Client) Sync(ctx context.Context, snapshot Snapshot) ([]Command, error) 
 	snapshot.InstanceID = c.InstanceID
 	snapshot.OnlineAt = time.Now().UTC().Format(time.RFC3339)
 	payload, err := json.Marshal(struct {
-		Version  string
-		Contacts []Contact
-		Failures []Failure
-		Health   Health
-	}{snapshot.Version, snapshot.Contacts, snapshot.Failures, snapshot.Health})
+		Version    string
+		Contacts   []Contact
+		Failures   []Failure
+		Health     Health
+		Governance Governance
+	}{snapshot.Version, snapshot.Contacts, snapshot.Failures, snapshot.Health, snapshot.Governance})
 	if err != nil {
 		return nil, err
 	}

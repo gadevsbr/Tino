@@ -1,5 +1,11 @@
 # Estado
 
+## Etapa 93 - Painel das camareiras v0.22.0 (governança, fatia 2)
+
+- Camareiras com login individual (nome+PIN) gerenciadas na Integração Bitz; fila geral derivada do painel UH (Limpeza primeiro, depois cinza SUJO), assumir/marcar limpo pelo painel web, com quem fez e horários registrados no desktop.
+- Sincronização pela ponte existente: fila e credenciais (hash do PIN) sobem no snapshot, ações descem como comandos room_assume/room_done. Marcar limpo ainda não escreve no Bitz (fatia 3).
+
+
 ## Etapa 92 - Justificativa dos interditados v0.21.5
 
 - Status pela cor validado em uso: 20 interditados exatamente os do painel. Justificativa ainda não lida; busca ampliada para atributos do card, descendentes e ancestrais.

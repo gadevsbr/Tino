@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Activity, AlertTriangle, BedDouble, Bot, Building2, CheckCircle2, ChevronLeft, ChevronRight, CirclePause, CirclePlay, Clock3, CloudCog, LogOut, MessageCircle, RefreshCw, RotateCcw, Search, ShieldCheck, Siren, UserRoundCheck, UsersRound, X } from "lucide-react";
-import { clearToken, loadDashboard, login, savedToken, sendCommand } from "./api.js";
+import { clearToken, governanceAction, loadDashboard, loadGovernance, login, savedRole, savedToken, sendCommand } from "./api.js";
 import { isOnline, stageLabel, stages } from "./stages.js";
 import { healthAlerts } from "./health.js";
 import { pageSlice } from "./pagination.js";
@@ -18,12 +18,33 @@ function Login({ onReady }) {
   const [error, setError] = useState("");
   async function submit(event) {
     event.preventDefault(); setError(""); setBusy(true);
-    try { await login(username, password); await loadDashboard(); onReady(); } catch (err) { clearToken(); setError(err.message); } finally { setBusy(false); }
+    try { const data = await login(username, password); if (data.role !== "camareira") await loadDashboard(); onReady(); } catch (err) { clearToken(); setError(err.message); } finally { setBusy(false); }
   }
   return <main className="login-shell"><section className="login-card"><Brand/><div className="login-copy"><span className="eyebrow">CENTRAL COMERCIAL</span><h1>Controle o atendimento sem perder o contexto.</h1><p>Entre com sua conta para visualizar o funil e operar o Tino de qualquer computador.</p></div><form onSubmit={submit}><label>Usuário<input autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} autoFocus required/></label><label>Senha<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>{error&&<div className="error-line"><AlertTriangle/>{error}</div>}<button className="primary" type="submit" disabled={busy}><ShieldCheck/>{busy?"Entrando…":"Entrar com segurança"}</button></form></section></main>;
 }
 
 function Brand() { return <div className="brand"><span className="brand-mark"><Bot/></span><div><b>TINO</b><small>Inteligência comercial</small></div></div>; }
+
+function Housekeeping({ onLogout }) {
+  const [data, setData] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(0);
+  async function refresh() { try { setData(await loadGovernance()); setError(""); } catch (err) { if (/autorizado/i.test(err.message)) onLogout(); else setError(err.message); } }
+  useEffect(() => { refresh(); const timer = setInterval(refresh, 10000); return () => clearInterval(timer); }, []);
+  async function act(room, action) { setBusy(room); try { await governanceAction(room, action); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(0); } }
+  const queue = data?.queue || [];
+  const mine = queue.filter(item => item.by_name === data?.me && item.state === "assumed");
+  const free = queue.filter(item => item.state === "pending");
+  const done = queue.filter(item => item.state === "done");
+  const card = (item) => <article className="lead-card" key={item.room}><div><span className="avatar">{item.room}</span><div><b>UH {item.room} {item.category}</b><small>{item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}{item.period ? ` · ${item.period}` : ""}</small></div></div>
+    {item.state === "pending" && <button className="primary" disabled={busy === item.room} onClick={() => act(item.room, "room_assume")}>Assumir</button>}
+    {item.state === "assumed" && item.by_name === data?.me && <button className="primary" disabled={busy === item.room} onClick={() => act(item.room, "room_done")}>Marcar limpo</button>}
+    {item.state === "assumed" && item.by_name !== data?.me && <small>Com {item.by_name}</small>}
+    {item.state === "done" && <small>Limpo por {item.by_name}</small>}</article>;
+  return <main className="login-shell"><section className="login-card" style={{maxWidth:720,width:"100%"}}><Brand/>
+    <div className="login-copy"><span className="eyebrow">GOVERNANÇA</span><h1>Olá, {data?.me || ""}</h1><p>{free.length} na fila · {mine.length} com você · {done.length} limpos hoje</p></div>
+    {error && <div className="error-line"><AlertTriangle/>{error}</div>}
+    {!data ? <p>Carregando fila…</p> : queue.length === 0 ? <p>Nenhum quarto na fila agora.</p> : <div className="stack">{[...mine, ...free, ...queue.filter(item => item.state === "assumed" && item.by_name !== data?.me), ...done].map(card)}</div>}
+    <button className="logout" onClick={onLogout}><LogOut/>Sair</button></section></main>;
+}
 
 function App() {
   const [authenticated, setAuthenticated] = useState(Boolean(savedToken()));
@@ -33,6 +54,7 @@ function App() {
   const contacts = useMemo(()=> (data?.contacts||[]).filter(item=>!search||item.contact.includes(search)||stageLabel(item.stage).toLowerCase().includes(search.toLowerCase())),[data,search]);
   async function command(item, action) { if (action==="restart_quote"&&!confirm("Reiniciar o orçamento deste contato? Os dados do orçamento atual serão descartados.")) return; if(action==="complete"&&!confirm("Encerrar este atendimento e excluir o contato da fila/KDS? Uma nova mensagem poderá iniciar outro atendimento.")) return; setBusy(action); try { await sendCommand(item,action,data.instance.id); await refresh(); if(action==="complete") setSelected(null); } catch(err){setError(err.message)} finally{setBusy("")} }
   if (!authenticated) return <Login onReady={()=>setAuthenticated(true)}/>;
+  if (savedRole() === "camareira") return <Housekeeping onLogout={()=>{clearToken();setAuthenticated(false)}}/>;
   const online = isOnline(data?.instance?.last_seen);
   const titles = { pipeline: "Operação comercial", health: "Saúde operacional", failures: "Falhas das integrações", activity: "Histórico de comandos" };
   return <div className="app-shell"><aside><Brand/><nav><button className={tab==="pipeline"?"active":""} onClick={()=>setTab("pipeline")}><Building2/>Funil comercial</button><button className={tab==="health"?"active":""} onClick={()=>setTab("health")}><Activity/>Saúde operacional</button><button className={tab==="failures"?"active":""} onClick={()=>setTab("failures")}><AlertTriangle/>Falhas <em>{data?.failures?.length||0}</em></button><button className={tab==="activity"?"active":""} onClick={()=>setTab("activity")}><Clock3/>Comandos</button></nav><div className="aside-foot"><div className={`machine ${online?"online":"offline"}`}><i/><div><b>{online?"Tino online":"Tino offline"}</b><small>{data?.instance?fmt(data.instance.last_seen):"Sem sincronização"}</small></div></div><button className="logout" onClick={()=>{clearToken();setAuthenticated(false)}}><LogOut/>Sair</button></div></aside><main className="workspace"><header><div><span className="eyebrow">HOTEL PARAÍSO TROPICAL</span><h1>{titles[tab]}</h1></div><div className="header-actions">{tab==="pipeline"&&<label className="search"><Search/><input placeholder="Buscar contato ou etapa" value={search} onChange={e=>setSearch(e.target.value)}/></label>}<button className="icon-button" onClick={refresh} aria-label="Atualizar"><RefreshCw/></button></div></header>{error&&<div className="banner error"><AlertTriangle/><span>{error}</span><button onClick={()=>setError("")}><X/></button></div>}{!data?<div className="loading"><RefreshCw/>Sincronizando operação…</div>:tab==="pipeline"?<Pipeline contacts={contacts} onSelect={setSelected}/>:tab==="health"?<HealthPanel instance={data.instance} online={online}/>:tab==="failures"?<Failures items={data.failures}/>:<Commands items={data.commands}/>}</main>{selected&&<Detail item={selected} onClose={()=>setSelected(null)} onCommand={command} busy={busy}/>}</div>;

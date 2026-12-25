@@ -28,7 +28,9 @@ import (
 	"github.com/gadevsbr/tino/internal/capability"
 	"github.com/gadevsbr/tino/internal/controlpanel"
 	"github.com/gadevsbr/tino/internal/flow"
+	"github.com/gadevsbr/tino/internal/governance"
 	"go.mau.fi/whatsmeow"
+	"strconv"
 )
 
 type hotelRuntime struct {
@@ -184,6 +186,7 @@ func (r *hotelRuntime) runControlPanel(ctx context.Context) {
 					snapshot.Contacts = append(snapshot.Contacts, controlpanel.Contact{Account: item.Account, Contact: item.Contact, Stage: item.Stage, LastSeen: item.LastSeen, CheckIn: item.CheckIn, CheckOut: item.CheckOut, Paused: item.Paused, QuoteActive: item.QuoteActive, AwaitingChoice: item.AwaitingChoice, Adults: item.Adults, Children: item.Children, Rooms: item.Rooms, Categories: item.Categories, SelectedCategories: item.SelectedCategories, PreReservationCode: item.PreReservationCode, PreReservationStatus: item.PreReservationStatus})
 				}
 				snapshot.Health = r.panelHealth(ctx, snapshot.Contacts)
+				snapshot.Governance = r.governanceSnapshot()
 				client := controlpanel.Client{Endpoint: cfg.Endpoint, Token: token, InstanceID: cfg.InstanceID}
 				commands, syncErr := client.Sync(ctx, snapshot)
 				if syncErr != nil {
@@ -220,6 +223,17 @@ func (r *hotelRuntime) executePanelCommand(ctx context.Context, command controlp
 		return r.commercial.Reset(ctx, command.Account, command.Contact)
 	case "complete":
 		return r.commercial.Reset(ctx, command.Account, command.Contact)
+	case "room_assume", "room_done":
+		room, err := strconv.Atoi(command.Contact)
+		if err != nil {
+			return fmt.Errorf("quarto inválido: %s", command.Contact)
+		}
+		store := governance.NewStore(r.dataDir)
+		today := time.Now().In(r.zone).Format("2006-01-02")
+		if command.Action == "room_assume" {
+			return store.Assume(room, command.Account, today, time.Now().In(r.zone))
+		}
+		return store.Done(room, command.Account, today, time.Now().In(r.zone))
 	default:
 		return fmt.Errorf("comando do painel não permitido: %s", command.Action)
 	}
@@ -250,4 +264,22 @@ func (r *hotelRuntime) Close() {
 	if r.db != nil {
 		_ = r.db.Close()
 	}
+}
+
+func (r *hotelRuntime) governanceSnapshot() controlpanel.Governance {
+	store := governance.NewStore(r.dataDir)
+	out := controlpanel.Governance{}
+	for _, item := range store.Housekeepers() {
+		out.Housekeepers = append(out.Housekeepers, controlpanel.GovernanceHousekeeper{Name: item.Name, PinHash: item.PinHash})
+	}
+	snapshot, ok := bitz.NewPanelStore(r.dataDir).Latest()
+	if !ok {
+		return out
+	}
+	out.ReadAt = snapshot.ReadAt.Format(time.RFC3339)
+	today := time.Now().In(r.zone).Format("2006-01-02")
+	for _, item := range store.Queue(snapshot, today) {
+		out.Queue = append(out.Queue, controlpanel.GovernanceItem{Room: item.Room, Category: item.Category, Kind: item.Kind, Period: item.Period, State: item.State, By: item.By})
+	}
+	return out
 }

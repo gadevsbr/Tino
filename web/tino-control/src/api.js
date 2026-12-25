@@ -2,7 +2,7 @@ const base = (import.meta.env.VITE_API_URL || "https://tino-control-api.gadevs20
 
 export function savedToken() { return sessionStorage.getItem("tino-control-token") || ""; }
 export function saveToken(token) { sessionStorage.setItem("tino-control-token", token.trim()); }
-export function clearToken() { sessionStorage.removeItem("tino-control-token"); }
+export function clearToken() { sessionStorage.removeItem("tino-control-token"); sessionStorage.removeItem("tino-control-role"); sessionStorage.removeItem("tino-control-user"); }
 
 if (location.hash.startsWith("#token=")) {
   saveToken(decodeURIComponent(location.hash.slice(7)));
@@ -27,7 +27,7 @@ export async function login(username, password) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-  saveToken(data.token);
+  saveToken(data.token); sessionStorage.setItem("tino-control-role", data.role || "dashboard"); sessionStorage.setItem("tino-control-user", data.username || "");
   return data;
 }
 
@@ -35,3 +35,9 @@ export function loadDashboard() { return request("/api/dashboard"); }
 export function sendCommand(contact, action, instanceId) {
   return request("/api/commands", { method: "POST", body: JSON.stringify({ instanceId, account: contact.account, contact: contact.contact, action }) });
 }
+
+export function loadGovernance() { return request("/api/governance"); }
+export function governanceAction(room, action) {
+  return request("/api/governance/action", { method: "POST", body: JSON.stringify({ room, action }) });
+}
+export function savedRole() { return sessionStorage.getItem("tino-control-role") || ""; }

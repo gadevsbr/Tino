@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react'
 import {Archive,CheckCircle2,Database,History,KeyRound,LoaderCircle,Package,RefreshCw,Save,ShieldCheck,Trash2,Wifi,XCircle} from 'lucide-react'
-import {DeleteCatalogItem,GetBackupStatus,GetBitzConfig,GetCommercialConfig,GetRoomAutomation,ListCatalog,ListRooms,RoomHistory,RunBackup,SaveBitzConfig,SaveCommercialConfig,SaveRoomAutomation,TestBitzAccess,UpdateRoom,GetPanelSnapshot,SyncPanelNow} from '../wailsjs/go/main/App'
+import {DeleteCatalogItem,GetBackupStatus,GetBitzConfig,GetCommercialConfig,GetRoomAutomation,ListCatalog,ListRooms,RoomHistory,RunBackup,SaveBitzConfig,SaveCommercialConfig,SaveRoomAutomation,TestBitzAccess,UpdateRoom,GetPanelSnapshot,SyncPanelNow,GetGovernance,AddHousekeeper,RemoveHousekeeper} from '../wailsjs/go/main/App'
 
 const statuses=[['DISPONIVEL','Disponível'],['LIMPO_DESFORRADO','Limpo, mas desforrado'],['MANUTENCAO_LIMPEZA','Manutenção de limpeza'],['SAIDA_ENTRADA','Saída e entrada'],['ENTRADA','Entrada'],['SAIDA','Saída'],['INTERDITADO','Interditado'],['LIMPAR','Limpar']]
 const bitzCategories=[['','Não configurada'],['superluxo','Duplo Superluxo com varanda e vista mar'],['familia','Família Deluxe com vista mar'],['triploDeluxe','Triplo Deluxe com varanda'],['quadruploDeluxe','Quádruplo Deluxe com varanda'],['quadruploVista','Quádruplo Deluxe com varanda e vista mar'],['triploVaranda','Triplo com varanda'],['quadruploVaranda','Quádruplo com varanda'],['duplo','Duplo'],['triplo','Triplo']]
@@ -44,7 +44,7 @@ export function BitzSettings({notify}){
  useEffect(()=>{load()},[])
  const save=async enabled=>{setBusy(true);try{await SaveBitzConfig({...bitz,Enabled:enabled});notify(enabled?'Integração Bitz salva e ativada':'Integração Bitz desativada');setBitz(await GetBitzConfig())}catch(e){notify(String(e),'error')}finally{setBusy(false)}}
  const test=async()=>{setBusy(true);try{await TestBitzAccess();notify('Acesso ao Bitz validado sem criar reserva')}catch(e){notify(String(e),'error')}finally{setBusy(false)}}
- return <div className="stack assistant-ops"><div className="page-intro"><div><span className="section-kicker">CREDENCIAIS E AUTOMAÇÃO</span><h2>Integração Bitz</h2><p>Configure, teste e ative a criação automática de pré-reservas.</p></div>{busy&&<LoaderCircle className="spin"/>}</div>{bitz?<><BitzPanel bitz={bitz} setBitz={setBitz} save={save} test={test}/><PanelUH notify={notify}/></>:<section className="panel loading"><LoaderCircle className="spin"/></section>}</div>
+ return <div className="stack assistant-ops"><div className="page-intro"><div><span className="section-kicker">CREDENCIAIS E AUTOMAÇÃO</span><h2>Integração Bitz</h2><p>Configure, teste e ative a criação automática de pré-reservas.</p></div>{busy&&<LoaderCircle className="spin"/>}</div>{bitz?<><BitzPanel bitz={bitz} setBitz={setBitz} save={save} test={test}/><PanelUH notify={notify}/><Governance notify={notify}/></>:<section className="panel loading"><LoaderCircle className="spin"/></section>}</div>
 }
 
 function Health({ok,label}){return <div className={`health-line ${ok?'ok':'bad'}`}>{ok?<CheckCircle2/>:<XCircle/>}<span>{label}</span><b>{ok?'OK':'Atenção'}</b></div>}
@@ -62,4 +62,18 @@ function PanelUH({notify}){
  {panel?.greyDirty?.length>0&&<p>Cinza aguardando camareira (justificativa sujo): {panel.greyDirty.join(', ')}{panel.photo16h?' — fotografia das 16h de hoje guardada':''}</p>}
  {grey.length>0&&<div className="stack">{grey.map(r=><div key={r.number} className="health-line"><span>UH {r.number} interditada</span><b>{r.justification||'sem justificativa lida'}</b></div>)}</div>}
  <div className="button-row"><button className="secondary" disabled={busy} onClick={sync}><RefreshCw className={busy?'spin':''}/>{busy?'Lendo painel… (pode levar 1 min)':'Ler painel agora'}</button>{error&&<div className="info-strip warning"><ShieldCheck/><span>Erro na leitura: {error}</span></div>}</div></section>
+}
+
+function Governance({notify}){
+ const [data,setData]=useState(null),[name,setName]=useState(''),[pin,setPin]=useState(''),[busy,setBusy]=useState(false)
+ const load=()=>GetGovernance().then(setData).catch(()=>{})
+ useEffect(()=>{load()},[])
+ const add=async()=>{setBusy(true);try{await AddHousekeeper(name,pin);setName('');setPin('');await load();notify('Camareira salva')}catch(e){notify(String(e),'error')}finally{setBusy(false)}}
+ const remove=async n=>{setBusy(true);try{await RemoveHousekeeper(n);await load()}catch(e){notify(String(e),'error')}finally{setBusy(false)}}
+ const queue=data?.queue||[]
+ return <section className="panel"><div className="section-title"><div><span className="section-kicker">GOVERNANÇA</span><h3>Camareiras e fila de limpeza</h3><span>Cada camareira entra no painel web com nome e PIN, pega quartos da fila geral e marca limpo. A fila vem da leitura do painel UH: Limpeza primeiro, depois cinza SUJO.</span></div><span className="tag">{queue.filter(q=>q.state!=='done').length} pendentes</span></div>
+ <div className="button-row">{(data?.housekeepers||[]).map(n=><span key={n} className="tag ready">{n} <button className="secondary" disabled={busy} onClick={()=>remove(n)}>remover</button></span>)}</div>
+ <div className="button-row"><input placeholder="Nome da camareira" value={name} onChange={e=>setName(e.target.value)}/><input placeholder="PIN (4+ dígitos)" inputMode="numeric" value={pin} onChange={e=>setPin(e.target.value)}/><button className="primary" disabled={busy||!name||pin.length<4} onClick={add}>Salvar camareira</button></div>
+ {queue.length>0&&<div className="stack">{queue.map(q=><div key={q.room} className="health-line"><span>UH {q.room} · {q.kind==='limpeza'?'Limpeza':'Cinza SUJO'}{q.period?` · ${q.period}`:''}</span><b>{q.state==='done'?`Limpo por ${q.by}`:q.state==='assumed'?`Com ${q.by}`:'Na fila'}</b></div>)}</div>}
+ </section>
 }
