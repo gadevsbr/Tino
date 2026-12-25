@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.22.9
+    VERSION: 0.23.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Governança: liberação do quarto no Bitz pelo ícone de cadeado aberto com confirmação, do jeito que a recepção faz na tela.
+          Governança: quando a camareira marca limpo, o bot avisa no grupo das camareiras do WhatsApp (grupo escolhido em Integração Bitz > Camareiras) pra recepção liberar no Bitz.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
