@@ -54,3 +54,4 @@ export function saveHousekeeper(name, pin) { return request("/api/governance/hou
 export function deleteHousekeeper(name) { return request("/api/governance/housekeepers", { method: "DELETE", body: JSON.stringify({ name }) }); }
 export function resetGovernance() { return request("/api/governance/reset", { method: "POST", body: "{}" }); }
 export function refreshScenario() { return request("/api/governance/refresh", { method: "POST", body: "{}" }); }
+export function retryRelease(room) { return request("/api/governance/retry", { method: "POST", body: JSON.stringify({ room }) }); }

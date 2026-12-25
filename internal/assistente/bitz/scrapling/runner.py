@@ -292,12 +292,28 @@ class Flow:
     def _click_text(self, page, label):
         return page.evaluate("""(label) => {
           const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
-          const els = [...document.querySelectorAll('button, a, [role=button], .btn')];
-          const el = els.find(e => norm(e.innerText || e.textContent) === label && e.offsetParent !== null);
+          const visible = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+          const els = [...document.querySelectorAll('button, a, [role=button], .btn, li, span, div')].filter(visible);
+          let el = els.find(e => norm(e.innerText || e.textContent) === label);
+          if (!el) el = els.filter(e => norm(e.innerText || e.textContent).includes(label))
+                           .sort((a, b) => (a.innerText || '').length - (b.innerText || '').length)[0];
           if (!el) return false;
           el.click();
           return true;
         }""", label.lower())
+
+    def _visible_labels(self, page):
+        labels = page.evaluate("""() => {
+          const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+          const seen = new Set();
+          for (const e of document.querySelectorAll('button, a, [role=button], .btn')) {
+            const r = e.getBoundingClientRect();
+            const t = norm(e.innerText || e.textContent);
+            if (r.width > 0 && r.height > 0 && t && t.length <= 40) seen.add(t);
+          }
+          return [...seen].slice(0, 40);
+        }""")
+        return '|'.join(labels)[:300]
 
     def _confirm_if_asked(self, page):
         page.wait_for_timeout(1200)
@@ -330,15 +346,18 @@ class Flow:
             self.stage = 'release_disponibilizar'
             clicked = page.evaluate("""(number) => {
               for (const h of document.querySelectorAll('h3')) {
-                if (h.textContent.trim().startsWith(String(number))) { h.click(); return true; }
+                if (!h.textContent.trim().startsWith(String(number))) continue;
+                let el = h;
+                for (let i = 0; i < 4 && el; i++) { el.click(); el = el.parentElement; }
+                return true;
               }
               return false;
             }""", number)
             if not clicked:
                 raise FlowError('room_card_not_found')
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(2500)
             if not self._click_text(page, 'Disponibilizar'):
-                raise FlowError('disponibilizar_not_found')
+                raise FlowError('disponibilizar_not_found:' + self._visible_labels(page))
             self._confirm_if_asked(page)
             page.wait_for_timeout(2000)
             self.read_panel(page)

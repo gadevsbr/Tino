@@ -235,6 +235,22 @@ func (r *hotelRuntime) executePanelCommand(ctx context.Context, command controlp
 		return r.onPanelRefresh(ctx)
 	case "governance_reset":
 		return governance.NewStore(r.dataDir).ClearHistory()
+	case "room_release":
+		room, err := strconv.Atoi(command.Contact)
+		if err != nil {
+			return fmt.Errorf("quarto inválido: %s", command.Contact)
+		}
+		store := governance.NewStore(r.dataDir)
+		today := time.Now().In(r.zone).Format("2006-01-02")
+		if r.onRoomDone == nil {
+			return errors.New("liberação no Bitz indisponível")
+		}
+		if err := r.onRoomDone(ctx, room); err != nil {
+			_ = store.SetRelease(room, today, "failed: "+err.Error())
+			return err
+		}
+		_ = store.SetRelease(room, today, "released")
+		return nil
 	case "room_assume", "room_done":
 		room, err := strconv.Atoi(command.Contact)
 		if err != nil {

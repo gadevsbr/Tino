@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 99 - Correção da liberação + retry v0.22.6
+
+- Busca do botão Disponibilizar mais tolerante (clique no cartão e ancestrais, texto parcial, visibilidade por retângulo) e erro traz os rótulos visíveis. Botão "Tentar liberar de novo" no painel quando a liberação falha.
+
+
 ## Etapa 98 - Fatia 3: limpo libera no Bitz v0.22.5
 
 - Marcar limpo no painel das camareiras libera o quarto no Bitz: cinza SUJO pelo Disponibilizar individual, bandeira SUJO pela aba Limpar e Disponibilizar em massa, com releitura de conferência. Cinza de manutenção nunca é tocado. Resultado (liberado/falha) aparece na fila.

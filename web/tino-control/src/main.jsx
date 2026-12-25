@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Activity, AlertTriangle, BedDouble, Bot, Building2, CheckCircle2, ChevronLeft, ChevronRight, CirclePause, CirclePlay, Clock3, CloudCog, LogOut, MessageCircle, RefreshCw, RotateCcw, Search, ShieldCheck, Siren, UserRoundCheck, UsersRound, X } from "lucide-react";
-import { clearToken, deleteHousekeeper, governanceAction, loadDashboard, loadGovernance, loadHousekeepers, login, refreshScenario, resetGovernance, savedRole, savedToken, saveHousekeeper, sendCommand } from "./api.js";
+import { clearToken, deleteHousekeeper, governanceAction, loadDashboard, loadGovernance, loadHousekeepers, login, refreshScenario, resetGovernance, retryRelease, savedRole, savedToken, saveHousekeeper, sendCommand } from "./api.js";
 import { isOnline, stageLabel, stages } from "./stages.js";
 import { healthAlerts } from "./health.js";
 import { pageSlice } from "./pagination.js";
@@ -38,7 +38,8 @@ function Housekeeping({ onLogout }) {
     {item.state === "pending" && <button className="primary" disabled={busy === item.room} onClick={() => act(item.room, "room_assume")}>Assumir</button>}
     {item.state === "assumed" && item.by_name === data?.me && <button className="primary" disabled={busy === item.room} onClick={() => act(item.room, "room_done")}>Marcar limpo</button>}
     {item.state === "assumed" && item.by_name !== data?.me && <small>Com {item.by_name}</small>}
-    {item.state === "done" && <small>Limpo por {item.by_name}{item.release_status === "released" ? " · liberado no Bitz" : item.release_status ? " · Bitz: " + item.release_status : ""}</small>}</article>;
+    {item.state === "done" && <small>Limpo por {item.by_name}{item.release_status === "released" ? " · liberado no Bitz" : item.release_status ? " · Bitz: " + item.release_status : ""}</small>}
+    {item.state === "done" && item.release_status && item.release_status !== "released" && <button className="primary" disabled={busy === item.room} onClick={async () => { setBusy(item.room); try { await retryRelease(item.room); setError("Tentando liberar no Bitz de novo… pode levar 1 minuto."); setTimeout(refresh, 20000); setTimeout(refresh, 60000); } catch (err) { setError(err.message); } finally { setBusy(0); } }}>Tentar liberar de novo</button>}</article>;
   return <main className="login-shell"><section className="login-card" style={{maxWidth:720,width:"100%"}}><Brand/>
     <div className="login-copy"><span className="eyebrow">GOVERNANÇA</span><h1>Olá, {data?.me || ""}</h1><p>{free.length} na fila · {mine.length} com você · {done.length} limpos hoje</p></div>
     <button className="primary" disabled={busy === -1} onClick={async () => { setBusy(-1); setError(""); try { await refreshScenario(); setError("Atualizando o cenário no Bitz… pode levar 1 minuto."); setTimeout(refresh, 15000); setTimeout(refresh, 45000); } catch (err) { setError(err.message); } finally { setBusy(0); } }}>{busy === -1 ? "Pedindo atualização…" : "Atualizar cenário"}</button>
