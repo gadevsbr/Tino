@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 102 - Liberação por classe v0.22.9
+
+- Fluxo exato do Mateus: clicar no quarto > .fa-unlock > .swal2-confirm (SIM), esperar 3s, repetir fa-unlock + SIM.
+
+
 ## Etapa 101 - Login Bitz paciente v0.22.8
 
 - Login do robô espera mais e traz o texto da tela no erro. Retry de liberação deduplicado na nuvem.

@@ -325,28 +325,41 @@ class Flow:
         page.wait_for_timeout(1200)
         for label in ('sim', 'confirmar', 'ok', 'disponibilizar', 'limpeza em massa'):
             # Only confirm inside a visible modal/dialog, never the side panel.
-            opened = False
-            for level in range(5):
-                clicked = page.evaluate("""([number, level]) => {
+            # Exact flow (Mateus, 25/12): click room > fa-unlock > swal2 SIM,
+            # wait 3s > fa-unlock again > swal2 SIM to release.
+            for attempt in range(2):
+                clicked = page.evaluate("""(number) => {
                   for (const h of document.querySelectorAll('h3')) {
                     if (!h.textContent.trim().startsWith(String(number))) continue;
                     let el = h;
-                    for (let i = 0; i < level && el.parentElement; i++) el = el.parentElement;
+                    for (let i = 0; i < 3 && el.parentElement; i++) el = el.parentElement;
                     el.scrollIntoView({block: 'center'});
                     el.click();
                     return true;
                   }
                   return false;
-                }""", [number, level])
+                }""", number)
                 if not clicked:
                     raise FlowError('room_card_not_found')
                 page.wait_for_timeout(2000)
-                if 'disponibilizar' in self._visible_labels(page).lower():
-                    opened = True
-                    break
-            if not opened or not self._click_text(page, 'Disponibilizar'):
-                raise FlowError('disponibilizar_not_found:' + self._visible_labels(page))
-            self._confirm_if_asked(page)
+                unlock = page.evaluate("""() => {
+                  const icon = document.querySelector('.fa-unlock');
+                  if (!icon) return false;
+                  (icon.closest('button, a, [role=button]') || icon).click();
+                  return true;
+                }""")
+                if not unlock:
+                    raise FlowError('unlock_not_found:' + self._visible_labels(page))
+                page.wait_for_timeout(1500)
+                confirmed = page.evaluate("""() => {
+                  const btn = document.querySelector('.swal2-confirm');
+                  if (!btn) return false;
+                  btn.click();
+                  return true;
+                }""")
+                if not confirmed:
+                    raise FlowError('swal_confirm_not_found:' + self._visible_labels(page))
+                page.wait_for_timeout(3000)
             page.wait_for_timeout(2000)
             self.read_panel(page)
             room = self._room_state(number)
