@@ -10,13 +10,21 @@ import (
 	"github.com/gadevsbr/tino/internal/governance"
 )
 
-// panelStatus maps a Bitz panel status onto the local room map. The panel is
-// the source of truth; unknown statuses leave the room untouched.
-func panelStatus(status string) (rooms.Status, bool) {
-	switch status {
+// panelStatus maps a Bitz panel room onto the local room map (which feeds
+// the rooms report PDF). The panel is the source of truth; unknown statuses
+// leave the room untouched. Grey-dirty and the SUJO flag mean "to clean",
+// maintenance grey stays interdicted.
+func panelStatus(room bitz.PanelRoom) (rooms.Status, bool) {
+	switch room.Status {
 	case "disponivel":
+		if room.Dirty {
+			return rooms.Dirty, true
+		}
 		return rooms.AvailableClean, true
 	case "interditado":
+		if room.DirtyBlock() {
+			return rooms.Dirty, true
+		}
 		return rooms.Maintenance, true
 	case "limpeza":
 		return rooms.Dirty, true
@@ -53,7 +61,7 @@ func (a *App) syncPanelRooms(ctx context.Context) (bitz.PanelSnapshot, error) {
 		return snapshot, err
 	}
 	for _, room := range snapshot.Rooms {
-		status, ok := panelStatus(room.Status)
+		status, ok := panelStatus(room)
 		if !ok {
 			continue
 		}
@@ -174,7 +182,7 @@ func (a *App) releaseRoomInBitz(ctx context.Context, room int) error {
 	}
 	_ = bitz.NewPanelStore(runtime.dataDir).Save(snapshot, "")
 	for _, item := range snapshot.Rooms {
-		if status, ok := panelStatus(item.Status); ok {
+		if status, ok := panelStatus(item); ok {
 			_, _ = runtime.rooms.ApplyPanelStatus(ctx, item.Number, status)
 		}
 	}

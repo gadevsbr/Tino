@@ -214,6 +214,7 @@ func (a *App) ExportOperationalPDF(kind, from, to, employee string) (string, err
 	var name string
 	switch kind {
 	case "ROOMS":
+		_, _ = a.syncPanelRooms(a.ctx) // best effort: fresh Bitz statuses
 		items, e := r.rooms.ListAll(a.ctx)
 		if e != nil {
 			return "", e

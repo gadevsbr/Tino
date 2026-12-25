@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 100 - Relatório de quartos reflete o Bitz v0.22.7
+
+- Mapa local (fonte do PDF "enviar relatorio") agora mapeia cinza SUJO e bandeira SUJO como Limpar, manutenção como Interditado. Gerar o relatório (WhatsApp e desktop) força leitura nova do painel UH antes.
+
+
 ## Etapa 99 - Correção da liberação + retry v0.22.6
 
 - Busca do botão Disponibilizar mais tolerante (clique no cartão e ancestrais, texto parcial, visibilidade por retângulo) e erro traz os rótulos visíveis. Botão "Tentar liberar de novo" no painel quando a liberação falha.

@@ -52,6 +52,7 @@ type Service struct {
 	queue            *queue.PerKey
 	cfg              config.Config
 	reports          *reports.Generator
+	panelRefresh     func(context.Context) error
 	rooms            *rooms.Repository
 	cash             *cash.Repository
 	advances         *advances.Repository
@@ -974,8 +975,15 @@ func isReportCommand(text string) bool {
 	}
 	return false
 }
+
+// SetPanelRefresh wires a fresh Bitz panel read before the rooms report.
+func (s *Service) SetPanelRefresh(fn func(context.Context) error) { s.panelRefresh = fn }
+
 func (s *Service) sendReport(ctx context.Context, to types.JID) error {
 	ctx = context.WithValue(ctx, groupReportKey{}, true)
+	if s.panelRefresh != nil {
+		_ = s.panelRefresh(ctx) // best effort: report still goes out
+	}
 	list, err := s.rooms.ListAll(ctx)
 	if err != nil {
 		return err
