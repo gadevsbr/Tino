@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -54,6 +55,8 @@ type hotelRuntime struct {
 	panelState string
 	version    string
 	client     *whatsmeow.Client
+	// onPanelRefresh re-reads the Bitz UH panel on demand (housekeeper button).
+	onPanelRefresh func(context.Context) error
 }
 
 func openHotelRuntime(parent context.Context, dataDir, version string, settings capability.Settings, clients map[string]*whatsmeow.Client, registry *accounts.Registry, markUnread func(context.Context, string) error) (*hotelRuntime, error) {
@@ -223,6 +226,11 @@ func (r *hotelRuntime) executePanelCommand(ctx context.Context, command controlp
 		return r.commercial.Reset(ctx, command.Account, command.Contact)
 	case "complete":
 		return r.commercial.Reset(ctx, command.Account, command.Contact)
+	case "panel_refresh":
+		if r.onPanelRefresh == nil {
+			return errors.New("leitura do painel indisponível")
+		}
+		return r.onPanelRefresh(ctx)
 	case "governance_reset":
 		return governance.NewStore(r.dataDir).ClearHistory()
 	case "room_assume", "room_done":

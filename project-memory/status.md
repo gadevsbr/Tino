@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 97 - Atualizar cenário pelas camareiras v0.22.4
+
+- Botão "Atualizar cenário" no painel das camareiras força a leitura do painel UH do Bitz pelo desktop (comando panel_refresh), sem esperar o ciclo de 30 minutos.
+
+
 ## Etapa 96 - Reset da governança v0.22.3
 
 - Botão no painel admin limpa fila e histórico de governança na nuvem e manda o desktop apagar o histórico local (comando governance_reset), para testar do zero. Camareiras cadastradas são mantidas.
