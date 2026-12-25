@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.22.0
+  VERSION: 0.22.1
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Governança, fatia 2: painel das camareiras. Cadastre cada camareira com nome e PIN na Integração Bitz; ela entra no painel web, pega quartos da fila geral (Limpeza primeiro, depois cinza SUJO) e marca limpo, com registro de quem fez. Marcar limpo ainda não libera no Bitz — isso é a próxima fatia.
+          Correção: a seção Governança agora avisa quando o painel web está desconectado neste computador — sem essa conexão, as camareiras não conseguem entrar. Conecte em Central de recursos, aba Painel web.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
