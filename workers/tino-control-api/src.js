@@ -14,7 +14,7 @@ function cors(response, request, env) {
   const headers = new Headers(response.headers);
   headers.set("access-control-allow-origin", origin);
   headers.set("access-control-allow-headers", "authorization,content-type");
-  headers.set("access-control-allow-methods", "GET,POST,OPTIONS");
+  headers.set("access-control-allow-methods", "GET,POST,DELETE,OPTIONS");
   headers.set("vary", "Origin");
   return new Response(response.body, { status: response.status, headers });
 }
@@ -167,12 +167,6 @@ async function syncBridge(request, env) {
     }
   }
   if (plan.changed && data.governance && typeof data.governance === "object") {
-    statements.push(env.DB.prepare("DELETE FROM housekeepers WHERE instance_id=?").bind(instanceId));
-    for (const item of (Array.isArray(data.governance.housekeepers) ? data.governance.housekeepers : []).slice(0, 100)) {
-      const name = clean(item.name, 100), pinHash = clean(item.pinHash, 64).toLowerCase();
-      if (!name || !/^[a-f0-9]{64}$/.test(pinHash)) continue;
-      statements.push(env.DB.prepare("INSERT INTO housekeepers(instance_id,name,pin_hash,updated_at) VALUES(?,?,?,?)").bind(instanceId, name, pinHash, now));
-    }
     statements.push(env.DB.prepare("DELETE FROM governance_queue WHERE instance_id=?").bind(instanceId));
     for (const item of (Array.isArray(data.governance.queue) ? data.governance.queue : []).slice(0, 100)) {
       const room = Math.trunc(Number(item.room) || 0);
@@ -259,6 +253,29 @@ async function governanceAction(request, env) {
   return json({ id, status: "pending" }, 202);
 }
 
+async function adminHousekeepers(request, env) {
+  const session = await authorizeDashboard(request, env);
+  if (!session) return json({ error: "não autorizado" }, 401);
+  const selected = (await env.DB.prepare("SELECT id FROM instances ORDER BY last_seen DESC LIMIT 1").first())?.id;
+  if (request.method === "GET") {
+    const rows = selected ? await env.DB.prepare("SELECT name,updated_at FROM housekeepers WHERE instance_id=? ORDER BY name").bind(selected).all() : { results: [] };
+    return json({ instanceId: selected || null, housekeepers: rows.results });
+  }
+  const data = await body(request);
+  const name = clean(data.name, 100);
+  if (!selected || !name) return json({ error: "nome obrigatório" }, 400);
+  if (request.method === "DELETE") {
+    await env.DB.prepare("DELETE FROM housekeepers WHERE instance_id=? AND lower(name)=lower(?)").bind(selected, name).run();
+    return json({ ok: true });
+  }
+  const pin = String(data.pin || "").trim();
+  if (pin.length < 4) return json({ error: "PIN de pelo menos 4 dígitos" }, 400);
+  const pinHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(name.toLowerCase() + ":" + pin))), byte => byte.toString(16).padStart(2, "0")).join("");
+  await env.DB.prepare("INSERT INTO housekeepers(instance_id,name,pin_hash,updated_at) VALUES(?,?,?,?) ON CONFLICT(instance_id,name) DO UPDATE SET pin_hash=excluded.pin_hash,updated_at=excluded.updated_at")
+    .bind(selected, name, pinHash, new Date().toISOString()).run();
+  return json({ ok: true, name });
+}
+
 export { allowedAction, cleanHealth, constantTimeEqual, signSession, snapshotHash, syncPlan, verifySession };
 
 export default {
@@ -276,6 +293,7 @@ export default {
       else if (!response && request.method === "POST" && url.pathname === "/api/commands") response = await createCommand(request, env);
       else if (!response && request.method === "GET" && url.pathname === "/api/governance") response = await governance(request, env);
       else if (!response && request.method === "POST" && url.pathname === "/api/governance/action") response = await governanceAction(request, env);
+      else if (!response && url.pathname === "/api/governance/housekeepers" && ["GET", "POST", "DELETE"].includes(request.method)) response = await adminHousekeepers(request, env);
       return cors(response || json({ error: "rota não encontrada" }, 404), request, env);
     } catch (error) {
       return cors(json({ error: error instanceof Error ? error.message : "erro interno" }, 500), request, env);

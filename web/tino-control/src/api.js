@@ -40,4 +40,15 @@ export function loadGovernance() { return request("/api/governance"); }
 export function governanceAction(room, action) {
   return request("/api/governance/action", { method: "POST", body: JSON.stringify({ room, action }) });
 }
-export function savedRole() { return sessionStorage.getItem("tino-control-role") || ""; }
+export function savedRole() {
+  const stored = sessionStorage.getItem("tino-control-role");
+  if (stored) return stored;
+  try {
+    const payload = JSON.parse(atob(savedToken().split(".")[0].replace(/-/g, "+").replace(/_/g, "/")));
+    return payload.role || "";
+  } catch { return ""; }
+}
+
+export function loadHousekeepers() { return request("/api/governance/housekeepers"); }
+export function saveHousekeeper(name, pin) { return request("/api/governance/housekeepers", { method: "POST", body: JSON.stringify({ name, pin }) }); }
+export function deleteHousekeeper(name) { return request("/api/governance/housekeepers", { method: "DELETE", body: JSON.stringify({ name }) }); }

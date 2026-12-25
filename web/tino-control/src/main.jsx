@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Activity, AlertTriangle, BedDouble, Bot, Building2, CheckCircle2, ChevronLeft, ChevronRight, CirclePause, CirclePlay, Clock3, CloudCog, LogOut, MessageCircle, RefreshCw, RotateCcw, Search, ShieldCheck, Siren, UserRoundCheck, UsersRound, X } from "lucide-react";
-import { clearToken, governanceAction, loadDashboard, loadGovernance, login, savedRole, savedToken, sendCommand } from "./api.js";
+import { clearToken, deleteHousekeeper, governanceAction, loadDashboard, loadGovernance, loadHousekeepers, login, savedRole, savedToken, saveHousekeeper, sendCommand } from "./api.js";
 import { isOnline, stageLabel, stages } from "./stages.js";
 import { healthAlerts } from "./health.js";
 import { pageSlice } from "./pagination.js";
@@ -27,7 +27,7 @@ function Brand() { return <div className="brand"><span className="brand-mark"><B
 
 function Housekeeping({ onLogout }) {
   const [data, setData] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(0);
-  async function refresh() { try { setData(await loadGovernance()); setError(""); } catch (err) { if (/autorizado/i.test(err.message)) onLogout(); else setError(err.message); } }
+  async function refresh() { try { setData(await loadGovernance()); setError(""); } catch (err) { if (/401|autorizado/i.test(err.message)) onLogout(); else setError(err.message); } }
   useEffect(() => { refresh(); const timer = setInterval(refresh, 10000); return () => clearInterval(timer); }, []);
   async function act(room, action) { setBusy(room); try { await governanceAction(room, action); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(0); } }
   const queue = data?.queue || [];
@@ -49,15 +49,15 @@ function Housekeeping({ onLogout }) {
 function App() {
   const [authenticated, setAuthenticated] = useState(Boolean(savedToken()));
   const [data, setData] = useState(null), [error, setError] = useState(""), [selected, setSelected] = useState(null), [tab, setTab] = useState("pipeline"), [search, setSearch] = useState(""), [busy, setBusy] = useState("");
-  async function refresh() { try { setData(await loadDashboard()); setError(""); } catch (err) { if (/autorizado/i.test(err.message)) { clearToken(); setAuthenticated(false); } else setError(err.message); } }
+  async function refresh() { try { setData(await loadDashboard()); setError(""); } catch (err) { if (/401|autorizado/i.test(err.message)) { clearToken(); setAuthenticated(false); } else setError(err.message); } }
   useEffect(()=>{ if (!authenticated) return; refresh(); const timer=setInterval(refresh,5000); return()=>clearInterval(timer); },[authenticated]);
   const contacts = useMemo(()=> (data?.contacts||[]).filter(item=>!search||item.contact.includes(search)||stageLabel(item.stage).toLowerCase().includes(search.toLowerCase())),[data,search]);
   async function command(item, action) { if (action==="restart_quote"&&!confirm("Reiniciar o orçamento deste contato? Os dados do orçamento atual serão descartados.")) return; if(action==="complete"&&!confirm("Encerrar este atendimento e excluir o contato da fila/KDS? Uma nova mensagem poderá iniciar outro atendimento.")) return; setBusy(action); try { await sendCommand(item,action,data.instance.id); await refresh(); if(action==="complete") setSelected(null); } catch(err){setError(err.message)} finally{setBusy("")} }
   if (!authenticated) return <Login onReady={()=>setAuthenticated(true)}/>;
   if (savedRole() === "camareira") return <Housekeeping onLogout={()=>{clearToken();setAuthenticated(false)}}/>;
   const online = isOnline(data?.instance?.last_seen);
-  const titles = { pipeline: "Operação comercial", health: "Saúde operacional", failures: "Falhas das integrações", activity: "Histórico de comandos" };
-  return <div className="app-shell"><aside><Brand/><nav><button className={tab==="pipeline"?"active":""} onClick={()=>setTab("pipeline")}><Building2/>Funil comercial</button><button className={tab==="health"?"active":""} onClick={()=>setTab("health")}><Activity/>Saúde operacional</button><button className={tab==="failures"?"active":""} onClick={()=>setTab("failures")}><AlertTriangle/>Falhas <em>{data?.failures?.length||0}</em></button><button className={tab==="activity"?"active":""} onClick={()=>setTab("activity")}><Clock3/>Comandos</button></nav><div className="aside-foot"><div className={`machine ${online?"online":"offline"}`}><i/><div><b>{online?"Tino online":"Tino offline"}</b><small>{data?.instance?fmt(data.instance.last_seen):"Sem sincronização"}</small></div></div><button className="logout" onClick={()=>{clearToken();setAuthenticated(false)}}><LogOut/>Sair</button></div></aside><main className="workspace"><header><div><span className="eyebrow">HOTEL PARAÍSO TROPICAL</span><h1>{titles[tab]}</h1></div><div className="header-actions">{tab==="pipeline"&&<label className="search"><Search/><input placeholder="Buscar contato ou etapa" value={search} onChange={e=>setSearch(e.target.value)}/></label>}<button className="icon-button" onClick={refresh} aria-label="Atualizar"><RefreshCw/></button></div></header>{error&&<div className="banner error"><AlertTriangle/><span>{error}</span><button onClick={()=>setError("")}><X/></button></div>}{!data?<div className="loading"><RefreshCw/>Sincronizando operação…</div>:tab==="pipeline"?<Pipeline contacts={contacts} onSelect={setSelected}/>:tab==="health"?<HealthPanel instance={data.instance} online={online}/>:tab==="failures"?<Failures items={data.failures}/>:<Commands items={data.commands}/>}</main>{selected&&<Detail item={selected} onClose={()=>setSelected(null)} onCommand={command} busy={busy}/>}</div>;
+  const titles = { pipeline: "Operação comercial", health: "Saúde operacional", failures: "Falhas das integrações", activity: "Histórico de comandos", governance: "Governança das camareiras" };
+  return <div className="app-shell"><aside><Brand/><nav><button className={tab==="pipeline"?"active":""} onClick={()=>setTab("pipeline")}><Building2/>Funil comercial</button><button className={tab==="health"?"active":""} onClick={()=>setTab("health")}><Activity/>Saúde operacional</button><button className={tab==="failures"?"active":""} onClick={()=>setTab("failures")}><AlertTriangle/>Falhas <em>{data?.failures?.length||0}</em></button><button className={tab==="activity"?"active":""} onClick={()=>setTab("activity")}><Clock3/>Comandos</button><button className={tab==="governance"?"active":""} onClick={()=>setTab("governance")}><BedDouble/>Governança</button></nav><div className="aside-foot"><div className={`machine ${online?"online":"offline"}`}><i/><div><b>{online?"Tino online":"Tino offline"}</b><small>{data?.instance?fmt(data.instance.last_seen):"Sem sincronização"}</small></div></div><button className="logout" onClick={()=>{clearToken();setAuthenticated(false)}}><LogOut/>Sair</button></div></aside><main className="workspace"><header><div><span className="eyebrow">HOTEL PARAÍSO TROPICAL</span><h1>{titles[tab]}</h1></div><div className="header-actions">{tab==="pipeline"&&<label className="search"><Search/><input placeholder="Buscar contato ou etapa" value={search} onChange={e=>setSearch(e.target.value)}/></label>}<button className="icon-button" onClick={refresh} aria-label="Atualizar"><RefreshCw/></button></div></header>{error&&<div className="banner error"><AlertTriangle/><span>{error}</span><button onClick={()=>setError("")}><X/></button></div>}{!data?<div className="loading"><RefreshCw/>Sincronizando operação…</div>:tab==="pipeline"?<Pipeline contacts={contacts} onSelect={setSelected}/>:tab==="health"?<HealthPanel instance={data.instance} online={online}/>:tab==="failures"?<Failures items={data.failures}/>:tab==="governance"?<GovernanceAdmin/>:<Commands items={data.commands}/>}</main>{selected&&<Detail item={selected} onClose={()=>setSelected(null)} onCommand={command} busy={busy}/>}</div>;
 }
 
 function HealthPanel({instance,online}) {
@@ -76,3 +76,32 @@ function Failures({items}) { const [requestedPage,setPage]=useState(1), result=p
 function Commands({items}) { return <section className="table-card"><div className="table-title"><div><h2>Comandos do painel</h2><p>Auditoria das ações solicitadas e confirmadas.</p></div></div><table><thead><tr><th>Ação</th><th>Contato</th><th>Status</th><th>Solicitado</th><th>Retorno</th></tr></thead><tbody>{items.length?items.map(item=><tr key={item.id}><td>{item.action}</td><td>{phone(item.contact)}</td><td><span className={`command-status ${item.status}`}>{item.status}</span></td><td>{fmt(item.created_at)}</td><td>{item.message||"—"}</td></tr>):<tr><td colSpan="5" className="empty-cell">Nenhum comando enviado.</td></tr>}</tbody></table></section> }
 
 createRoot(document.getElementById("root")).render(<React.StrictMode><App/></React.StrictMode>);
+
+function GovernanceAdmin() {
+  const [housekeepers, setHousekeepers] = useState([]), [queue, setQueue] = useState([]), [name, setName] = useState(""), [pin, setPin] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  async function refresh() {
+    try { const [hk, gov] = await Promise.all([loadHousekeepers(), loadGovernance()]); setHousekeepers(hk.housekeepers || []); setQueue(gov.queue || []); setError(""); }
+    catch (err) { setError(err.message); }
+  }
+  useEffect(() => { refresh(); const timer = setInterval(refresh, 10000); return () => clearInterval(timer); }, []);
+  async function save(event) {
+    event.preventDefault(); setBusy(true);
+    try { await saveHousekeeper(name.trim(), pin.trim()); setName(""); setPin(""); await refresh(); }
+    catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+  async function remove(item) { setBusy(true); try { await deleteHousekeeper(item.name); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); } }
+  return <section className="table-card"><div className="table-title"><div><h2>Camareiras</h2><p>Crie o acesso aqui: nome e PIN. Ela entra neste mesmo painel e cai direto na fila de limpeza.</p></div></div>
+    {error && <div className="banner error"><AlertTriangle/><span>{error}</span></div>}
+    <form onSubmit={save} style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}>
+      <input placeholder="Nome da camareira" value={name} onChange={e=>setName(e.target.value)} required/>
+      <input placeholder="PIN (4+ dígitos)" inputMode="numeric" value={pin} onChange={e=>setPin(e.target.value)} required/>
+      <button className="primary" type="submit" disabled={busy || !name.trim() || pin.trim().length < 4}>Salvar acesso</button>
+    </form>
+    <table><thead><tr><th>Nome</th><th>Atualizado</th><th></th></tr></thead><tbody>
+      {housekeepers.length ? housekeepers.map(item => <tr key={item.name}><td>{item.name}</td><td>{fmt(item.updated_at)}</td><td><button className="logout" disabled={busy} onClick={() => remove(item)}>Remover</button></td></tr>) : <tr><td colSpan="3" className="empty-cell">Nenhuma camareira cadastrada.</td></tr>}
+    </tbody></table>
+    <div className="table-title"><div><h2>Fila de hoje</h2><p>{queue.filter(item => item.state !== "done").length} pendentes · {queue.filter(item => item.state === "done").length} limpos</p></div></div>
+    <table><thead><tr><th>UH</th><th>Tipo</th><th>Estado</th></tr></thead><tbody>
+      {queue.length ? queue.map(item => <tr key={item.room}><td>{item.room} {item.category}</td><td>{item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}</td><td>{item.state === "done" ? `Limpo por ${item.by_name}` : item.state === "assumed" ? `Com ${item.by_name}` : "Na fila"}</td></tr>) : <tr><td colSpan="3" className="empty-cell">Nenhum quarto na fila. A fila vem da leitura do painel UH pelo Tino do desktop.</td></tr>}
+    </tbody></table></section>;
+}
