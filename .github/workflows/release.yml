@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.22.7
+  VERSION: 0.22.8
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Relatório de quartos agora reflete o Bitz (cinza SUJO entra como Limpar) e gerar o relatório força leitura nova do painel. Correção na abertura do quarto para liberar no Bitz.
+          Governança: login do robô no Bitz mais paciente e tentativa de liberação sem duplicar.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
