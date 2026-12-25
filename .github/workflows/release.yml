@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.22.1
+  VERSION: 0.22.2
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção: a seção Governança agora avisa quando o painel web está desconectado neste computador — sem essa conexão, as camareiras não conseguem entrar. Conecte em Central de recursos, aba Painel web.
+          Governança: os quartos com entrada no dia (check-in) agora entram na fila das camareiras com prioridade máxima, antes de Limpeza e cinza SUJO. O cadastro das camareiras é feito direto no painel web, na aba Governança do admin.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
