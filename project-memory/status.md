@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 95 - Entradas do dia na fila das camareiras v0.22.2
+
+- Quartos com check-in no dia entram na fila de governança com prioridade máxima (Entrada hoje), antes de Limpeza e cinza SUJO. Cadastro das camareiras migrou para o painel admin web (nome+PIN), sem depender da sincronização do desktop.
+
+
 ## Etapa 94 - Aviso de painel desconectado na Governança v0.22.1
 
 - Primeira tentativa de login de camareira recusada porque o desktop não sincronizava com o painel web desde 09/12. A seção Governança agora mostra o estado da conexão e onde conectar.

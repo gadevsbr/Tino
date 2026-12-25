@@ -17,9 +17,10 @@ func TestQueueAndFlow(t *testing.T) {
 		{Number: 103, Status: "limpeza", Dirty: true},
 		{Number: 111, Status: "interditado", Justification: "PROBLEMA NO AR"},
 		{Number: 105, Status: "disponivel"},
+		{Number: 106, Status: "checkin"},
 	}}
 	queue := store.Queue(snapshot, "2026-12-24")
-	if len(queue) != 2 || queue[0].Room != 103 || queue[1].Room != 101 {
+	if len(queue) != 3 || queue[0].Room != 106 || queue[1].Room != 103 || queue[2].Room != 101 {
 		t.Fatalf("fila errada: %+v", queue)
 	}
 	now := time.Now()
@@ -33,7 +34,7 @@ func TestQueueAndFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	queue = store.Queue(snapshot, "2026-12-24")
-	if queue[1].State != "done" || queue[1].By != "Maria" {
-		t.Fatalf("estado final errado: %+v", queue[1])
+	if queue[2].State != "done" || queue[2].By != "Maria" {
+		t.Fatalf("estado final errado: %+v", queue[2])
 	}
 }

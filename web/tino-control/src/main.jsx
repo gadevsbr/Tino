@@ -34,7 +34,7 @@ function Housekeeping({ onLogout }) {
   const mine = queue.filter(item => item.by_name === data?.me && item.state === "assumed");
   const free = queue.filter(item => item.state === "pending");
   const done = queue.filter(item => item.state === "done");
-  const card = (item) => <article className="lead-card" key={item.room}><div><span className="avatar">{item.room}</span><div><b>UH {item.room} {item.category}</b><small>{item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}{item.period ? ` · ${item.period}` : ""}</small></div></div>
+  const card = (item) => <article className="lead-card" key={item.room}><div><span className="avatar">{item.room}</span><div><b>UH {item.room} {item.category}</b><small>{item.kind === "checkin" ? "Entrada hoje" : item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}{item.period ? ` · ${item.period}` : ""}</small></div></div>
     {item.state === "pending" && <button className="primary" disabled={busy === item.room} onClick={() => act(item.room, "room_assume")}>Assumir</button>}
     {item.state === "assumed" && item.by_name === data?.me && <button className="primary" disabled={busy === item.room} onClick={() => act(item.room, "room_done")}>Marcar limpo</button>}
     {item.state === "assumed" && item.by_name !== data?.me && <small>Com {item.by_name}</small>}
@@ -102,6 +102,6 @@ function GovernanceAdmin() {
     </tbody></table>
     <div className="table-title"><div><h2>Fila de hoje</h2><p>{queue.filter(item => item.state !== "done").length} pendentes · {queue.filter(item => item.state === "done").length} limpos</p></div></div>
     <table><thead><tr><th>UH</th><th>Tipo</th><th>Estado</th></tr></thead><tbody>
-      {queue.length ? queue.map(item => <tr key={item.room}><td>{item.room} {item.category}</td><td>{item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}</td><td>{item.state === "done" ? `Limpo por ${item.by_name}` : item.state === "assumed" ? `Com ${item.by_name}` : "Na fila"}</td></tr>) : <tr><td colSpan="3" className="empty-cell">Nenhum quarto na fila. A fila vem da leitura do painel UH pelo Tino do desktop.</td></tr>}
+      {queue.length ? queue.map(item => <tr key={item.room}><td>{item.room} {item.category}</td><td>{item.kind === "checkin" ? "Entrada hoje" : item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}</td><td>{item.state === "done" ? `Limpo por ${item.by_name}` : item.state === "assumed" ? `Com ${item.by_name}` : "Na fila"}</td></tr>) : <tr><td colSpan="3" className="empty-cell">Nenhum quarto na fila. A fila vem da leitura do painel UH pelo Tino do desktop.</td></tr>}
     </tbody></table></section>;
 }

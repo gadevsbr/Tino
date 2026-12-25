@@ -108,7 +108,7 @@ func (s *Store) RemoveHousekeeper(name string) error {
 }
 
 // Queue derives today's housekeeping queue from the panel snapshot, merged
-// with task state. Limpeza first, then grey-dirty by room number.
+// with task state. Check-ins first, then Limpeza, then grey-dirty.
 func (s *Store) Queue(snapshot bitz.PanelSnapshot, today string) []QueueItem {
 	tasks := map[int]Task{}
 	for _, task := range s.load().Tasks {
@@ -120,6 +120,8 @@ func (s *Store) Queue(snapshot bitz.PanelSnapshot, today string) []QueueItem {
 	for _, room := range snapshot.Rooms {
 		kind := ""
 		switch {
+		case room.Status == "checkin":
+			kind = "checkin"
 		case room.Status == "limpeza":
 			kind = "limpeza"
 		case room.DirtyBlock():
@@ -133,9 +135,10 @@ func (s *Store) Queue(snapshot bitz.PanelSnapshot, today string) []QueueItem {
 		}
 		items = append(items, item)
 	}
+	priority := map[string]int{"checkin": 0, "limpeza": 1, "cinza-sujo": 2}
 	sort.Slice(items, func(i, j int) bool {
-		if items[i].Kind != items[j].Kind {
-			return items[i].Kind == "limpeza"
+		if priority[items[i].Kind] != priority[items[j].Kind] {
+			return priority[items[i].Kind] < priority[items[j].Kind]
 		}
 		return items[i].Room < items[j].Room
 	})
