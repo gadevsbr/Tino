@@ -58,7 +58,7 @@ type hotelRuntime struct {
 	// onPanelRefresh re-reads the Bitz UH panel on demand (housekeeper button).
 	onPanelRefresh func(context.Context) error
 	// onRoomDone releases the room in Bitz after housekeeping.
-	onRoomDone func(context.Context, int) error
+	onRoomDone func(context.Context, int, string) error
 }
 
 func openHotelRuntime(parent context.Context, dataDir, version string, settings capability.Settings, clients map[string]*whatsmeow.Client, registry *accounts.Registry, markUnread func(context.Context, string) error) (*hotelRuntime, error) {
@@ -243,9 +243,9 @@ func (r *hotelRuntime) executePanelCommand(ctx context.Context, command controlp
 		store := governance.NewStore(r.dataDir)
 		today := time.Now().In(r.zone).Format("2006-01-02")
 		if r.onRoomDone == nil {
-			return errors.New("liberação no Bitz indisponível")
+			return errors.New("aviso no grupo indisponível")
 		}
-		if err := r.onRoomDone(ctx, room); err != nil {
+		if err := r.onRoomDone(ctx, room, command.Account); err != nil {
 			_ = store.SetRelease(room, today, "failed: "+err.Error())
 			return err
 		}
@@ -265,7 +265,7 @@ func (r *hotelRuntime) executePanelCommand(ctx context.Context, command controlp
 			return err
 		}
 		if r.onRoomDone != nil {
-			if err := r.onRoomDone(ctx, room); err != nil {
+			if err := r.onRoomDone(ctx, room, command.Account); err != nil {
 				_ = store.SetRelease(room, today, "failed: "+err.Error())
 				return err
 			}

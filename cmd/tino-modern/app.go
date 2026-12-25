@@ -632,8 +632,8 @@ func (a *App) restartHotelRuntime() error {
 		_, err := a.syncPanelRooms(ctx)
 		return err
 	}
-	runtime.onRoomDone = func(ctx context.Context, room int) error {
-		return a.releaseRoomInBitz(ctx, room)
+	runtime.onRoomDone = func(ctx context.Context, room int, by string) error {
+		return a.notifyCleanRoom(ctx, room, by)
 	}
 	for _, service := range runtime.services {
 		service.SetPanelRefresh(func(ctx context.Context) error {

@@ -53,6 +53,21 @@ type QueueItem struct {
 type fileShape struct {
 	Housekeepers []Housekeeper `json:"housekeepers"`
 	Tasks        []Task        `json:"tasks"`
+	GroupJID     string        `json:"groupJid,omitempty"`
+	GroupName    string        `json:"groupName,omitempty"`
+}
+
+// Group returns the housekeepers WhatsApp group chosen for clean notices.
+func (s *Store) Group() (jid, name string) {
+	file := s.load()
+	return file.GroupJID, file.GroupName
+}
+
+func (s *Store) SetGroup(jid, name string) error {
+	file := s.load()
+	file.GroupJID = strings.TrimSpace(jid)
+	file.GroupName = strings.TrimSpace(name)
+	return s.save(file)
 }
 
 type Store struct{ path string }

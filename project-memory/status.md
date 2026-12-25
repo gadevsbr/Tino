@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 103 - Aviso no grupo das camareiras v0.23.0
+
+- Decisão do Mateus (25/12/2026): parar de liberar no Bitz pelo robô. Marcou limpo, o bot avisa no grupo das camareiras (grupo escolhido em Integração Bitz > Camareiras) e a recepção libera no Bitz.
+
+
 ## Etapa 102 - Liberação por classe v0.22.9
 
 - Fluxo exato do Mateus: clicar no quarto > .fa-unlock > .swal2-confirm (SIM), esperar 3s, repetir fa-unlock + SIM.

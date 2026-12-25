@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strings"
+	"fmt"
 	"context"
 	"errors"
 	"time"
@@ -165,26 +167,57 @@ func (a *App) RemoveHousekeeper(name string) error {
 	return governance.NewStore(a.hotel.dataDir).RemoveHousekeeper(name)
 }
 
-// releaseRoomInBitz frees the room in Bitz after housekeeping marked it
-// clean, then mirrors the fresh panel into the room map.
-func (a *App) releaseRoomInBitz(ctx context.Context, room int) error {
+// notifyCleanRoom tells the housekeepers WhatsApp group a room is clean,
+// so reception releases it in Bitz. (Direct Bitz release was dropped
+// 25/12/2026: the panel automation kept failing.)
+func (a *App) notifyCleanRoom(ctx context.Context, room int, by string) error {
 	runtime := a.hotel
-	if runtime == nil {
+	if runtime == nil || runtime.service == nil {
 		return errors.New("motor do hotel ainda não iniciou")
 	}
-	cfg, password, err := runtime.bitz.Credentials(ctx)
+	jid, _ := governance.NewStore(runtime.dataDir).Group()
+	if jid == "" {
+		return errors.New("grupo das camareiras não escolhido no Tino (Integração Bitz > Camareiras)")
+	}
+	name := strings.TrimSpace(by)
+	if name == "" {
+		name = "camareira"
+	}
+	body := fmt.Sprintf("✅ Quarto %d limpo por %s. Pode liberar no Bitz.", room, name)
+	return runtime.service.SendGroupText(ctx, jid, body)
+}
+
+type HousekeeperGroupDTO struct {
+	JID  string `json:"jid"`
+	Name string `json:"name"`
+}
+
+func (a *App) GetHousekeeperGroup() HousekeeperGroupDTO {
+	if a.hotel == nil {
+		return HousekeeperGroupDTO{}
+	}
+	jid, name := governance.NewStore(a.hotel.dataDir).Group()
+	return HousekeeperGroupDTO{JID: jid, Name: name}
+}
+
+func (a *App) SetHousekeeperGroup(jid, name string) error {
+	if a.hotel == nil {
+		return errors.New("motor do hotel ainda não iniciou")
+	}
+	return governance.NewStore(a.hotel.dataDir).SetGroup(jid, name)
+}
+
+func (a *App) ListWhatsAppGroups() ([]HousekeeperGroupDTO, error) {
+	if a.hotel == nil || a.hotel.service == nil {
+		return nil, errors.New("motor do hotel ainda não iniciou")
+	}
+	groups, err := a.hotel.service.ListGroupsExported(context.Background())
 	if err != nil {
-		return err
+		return nil, err
 	}
-	snapshot, err := bitz.NewBrowserRunner().ReleaseRoom(ctx, cfg, password, room)
-	if err != nil {
-		return err
+	out := make([]HousekeeperGroupDTO, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, HousekeeperGroupDTO{JID: g.JID, Name: g.Name})
 	}
-	_ = bitz.NewPanelStore(runtime.dataDir).Save(snapshot, "")
-	for _, item := range snapshot.Rooms {
-		if status, ok := panelStatus(item); ok {
-			_, _ = runtime.rooms.ApplyPanelStatus(ctx, item.Number, status)
-		}
-	}
-	return nil
+	return out, nil
 }

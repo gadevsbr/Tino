@@ -262,6 +262,20 @@ func (s *Service) AuthorizeExported(ctx context.Context, number, name string) (b
 func (s *Service) ListGroupsExported(ctx context.Context) ([]app.GroupOption, error) {
 	return s.listGroups(ctx)
 }
+// SendGroupText sends a plain notice to a WhatsApp group (housekeepers).
+func (s *Service) SendGroupText(ctx context.Context, groupJID, body string) error {
+	jid, err := types.ParseJID(strings.TrimSpace(groupJID))
+	if err != nil || jid.Server != types.GroupServer {
+		return fmt.Errorf("grupo inválido: %s", groupJID)
+	}
+	if s.client == nil || !s.client.IsConnected() || !s.client.IsLoggedIn() {
+		return errors.New("WhatsApp da Operação não está conectado")
+	}
+	ctx = context.WithValue(ctx, groupReportKey{}, true)
+	_, err = s.sendMessage(ctx, jid, &waE2E.Message{Conversation: proto.String(body)})
+	return err
+}
+
 func (s *Service) SendReportsExported(ctx context.Context, kind string, phones, groupIDs []string) (string, error) {
 	return s.sendReportsTo(ctx, kind, phones, groupIDs)
 }

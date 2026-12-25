@@ -34,8 +34,8 @@ function Housekeeping({ onLogout }) {
       await new Promise(r => setTimeout(r, 5000));
       const next = await refresh();
       const item = next?.queue?.find(q => q.room === room);
-      if (item?.release_status === "released") { setNotice({ kind: "ok", text: `Pronto! Quarto ${room} liberado no sistema.` }); return; }
-      if (item?.release_status?.startsWith("failed")) { setNotice({ kind: "bad", text: `Quarto ${room} está limpo, mas não liberou no sistema. Toque em "Tentar de novo" ou avise a recepção.` }); return; }
+      if (item?.release_status === "released") { setNotice({ kind: "ok", text: `Pronto! Avisamos no grupo que o quarto ${room} está limpo.` }); return; }
+      if (item?.release_status?.startsWith("failed")) { setNotice({ kind: "bad", text: `Quarto ${room} está limpo, mas o aviso não foi pro grupo. Toque em "Tentar de novo" ou avise a recepção.` }); return; }
     }
     setNotice({ kind: "wait", text: `Quarto ${room} marcado como limpo. A liberação no sistema pode demorar mais um pouco.` });
   }
@@ -69,10 +69,10 @@ function Housekeeping({ onLogout }) {
     {item.state === "pending" && <button className="primary" style={big} disabled={busy === item.room} onClick={() => act(item.room, "room_assume")}>{busy === item.room ? "Aguarde…" : "Vou limpar este"}</button>}
     {item.state === "assumed" && item.by_name === data?.me && <button className="primary" style={big} disabled={busy === item.room} onClick={() => act(item.room, "room_done")}>{busy === item.room ? "Aguarde…" : "Terminei, está limpo"}</button>}
     {item.state === "assumed" && item.by_name !== data?.me && <small style={{ fontSize: 16 }}>{item.by_name} está limpando</small>}
-    {item.state === "done" && item.release_status === "released" && <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · liberado no sistema</small>}
-    {item.state === "done" && !item.release_status && <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · liberando no sistema…</small>}
+    {item.state === "done" && item.release_status === "released" && <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · avisado no grupo</small>}
+    {item.state === "done" && !item.release_status && <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · avisando no grupo…</small>}
     {item.state === "done" && item.release_status && item.release_status !== "released" && <>
-      <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · ainda não liberou no sistema</small>
+      <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · aviso ainda não foi pro grupo</small>
       <button className="primary" style={big} disabled={busy === item.room} onClick={() => retry(item.room)}>{busy === item.room ? "Tentando… aguarde" : "Tentar de novo"}</button></>}
   </article>;
   const noticeStyle = { fontSize: 20, lineHeight: 1.4, padding: "16px 18px", borderRadius: 12, fontWeight: 600,
