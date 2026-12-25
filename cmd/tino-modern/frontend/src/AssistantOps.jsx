@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react'
 import {Archive,CheckCircle2,Database,History,KeyRound,LoaderCircle,Package,RefreshCw,Save,ShieldCheck,Trash2,Wifi,XCircle} from 'lucide-react'
-import {DeleteCatalogItem,GetBackupStatus,GetBitzConfig,GetCommercialConfig,GetRoomAutomation,ListCatalog,ListRooms,RoomHistory,RunBackup,SaveBitzConfig,SaveCommercialConfig,SaveRoomAutomation,TestBitzAccess,UpdateRoom,GetPanelSnapshot,SyncPanelNow,GetGovernance,AddHousekeeper,RemoveHousekeeper} from '../wailsjs/go/main/App'
+import {DeleteCatalogItem,GetBackupStatus,GetBitzConfig,GetCommercialConfig,GetRoomAutomation,ListCatalog,ListRooms,RoomHistory,RunBackup,SaveBitzConfig,SaveCommercialConfig,SaveRoomAutomation,TestBitzAccess,UpdateRoom,GetPanelSnapshot,SyncPanelNow,GetGovernance,AddHousekeeper,RemoveHousekeeper,GetControlPanel} from '../wailsjs/go/main/App'
 
 const statuses=[['DISPONIVEL','Disponível'],['LIMPO_DESFORRADO','Limpo, mas desforrado'],['MANUTENCAO_LIMPEZA','Manutenção de limpeza'],['SAIDA_ENTRADA','Saída e entrada'],['ENTRADA','Entrada'],['SAIDA','Saída'],['INTERDITADO','Interditado'],['LIMPAR','Limpar']]
 const bitzCategories=[['','Não configurada'],['superluxo','Duplo Superluxo com varanda e vista mar'],['familia','Família Deluxe com vista mar'],['triploDeluxe','Triplo Deluxe com varanda'],['quadruploDeluxe','Quádruplo Deluxe com varanda'],['quadruploVista','Quádruplo Deluxe com varanda e vista mar'],['triploVaranda','Triplo com varanda'],['quadruploVaranda','Quádruplo com varanda'],['duplo','Duplo'],['triplo','Triplo']]
@@ -65,13 +65,15 @@ function PanelUH({notify}){
 }
 
 function Governance({notify}){
- const [data,setData]=useState(null),[name,setName]=useState(''),[pin,setPin]=useState(''),[busy,setBusy]=useState(false)
- const load=()=>GetGovernance().then(setData).catch(()=>{})
+ const [data,setData]=useState(null),[name,setName]=useState(''),[pin,setPin]=useState(''),[busy,setBusy]=useState(false),[panel,setPanel]=useState(null)
+ const load=()=>{GetGovernance().then(setData).catch(()=>{});GetControlPanel().then(setPanel).catch(()=>{})}
  useEffect(()=>{load()},[])
  const add=async()=>{setBusy(true);try{await AddHousekeeper(name,pin);setName('');setPin('');await load();notify('Camareira salva')}catch(e){notify(String(e),'error')}finally{setBusy(false)}}
  const remove=async n=>{setBusy(true);try{await RemoveHousekeeper(n);await load()}catch(e){notify(String(e),'error')}finally{setBusy(false)}}
  const queue=data?.queue||[]
  return <section className="panel"><div className="section-title"><div><span className="section-kicker">GOVERNANÇA</span><h3>Camareiras e fila de limpeza</h3><span>Cada camareira entra no painel web com nome e PIN, pega quartos da fila geral e marca limpo. A fila vem da leitura do painel UH: Limpeza primeiro, depois cinza SUJO.</span></div><span className="tag">{queue.filter(q=>q.state!=='done').length} pendentes</span></div>
+ {panel&&!panel.Enabled&&<div className="info-strip"><span><b>Painel web desconectado neste computador:</b> as camareiras não conseguem entrar até conectar em Central de recursos → Painel web com o usuário e a senha do painel. A fila e as contas sobem sozinhas depois disso.</span></div>}
+ {panel?.Enabled&&<div className="info-strip"><span>Painel web: {panel.Status||'conectado'} — fila e contas das camareiras sincronizam automaticamente.</span></div>}
  <div className="button-row">{(data?.housekeepers||[]).map(n=><span key={n} className="tag ready">{n} <button className="secondary" disabled={busy} onClick={()=>remove(n)}>remover</button></span>)}</div>
  <div className="button-row"><input placeholder="Nome da camareira" value={name} onChange={e=>setName(e.target.value)}/><input placeholder="PIN (4+ dígitos)" inputMode="numeric" value={pin} onChange={e=>setPin(e.target.value)}/><button className="primary" disabled={busy||!name||pin.length<4} onClick={add}>Salvar camareira</button></div>
  {queue.length>0&&<div className="stack">{queue.map(q=><div key={q.room} className="health-line"><span>UH {q.room} · {q.kind==='limpeza'?'Limpeza':'Cinza SUJO'}{q.period?` · ${q.period}`:''}</span><b>{q.state==='done'?`Limpo por ${q.by}`:q.state==='assumed'?`Com ${q.by}`:'Na fila'}</b></div>)}</div>}

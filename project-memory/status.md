@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 94 - Aviso de painel desconectado na Governança v0.22.1
+
+- Primeira tentativa de login de camareira recusada porque o desktop não sincronizava com o painel web desde 09/12. A seção Governança agora mostra o estado da conexão e onde conectar.
+
+
 ## Etapa 93 - Painel das camareiras v0.22.0 (governança, fatia 2)
 
 - Camareiras com login individual (nome+PIN) gerenciadas na Integração Bitz; fila geral derivada do painel UH (Limpeza primeiro, depois cinza SUJO), assumir/marcar limpo pelo painel web, com quem fez e horários registrados no desktop.
