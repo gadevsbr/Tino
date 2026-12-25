@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.21.5
+  VERSION: 0.22.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Leitura do painel UH: status pela cor validado (20 interditados iguais aos do painel). Esta versão amplia a busca da justificativa de cada interdição para separar cinza-sujo aguardando camareira de manutenção.
+          Governança, fatia 2: painel das camareiras. Cadastre cada camareira com nome e PIN na Integração Bitz; ela entra no painel web, pega quartos da fila geral (Limpeza primeiro, depois cinza SUJO) e marca limpo, com registro de quem fez. Marcar limpo ainda não libera no Bitz — isso é a próxima fatia.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
