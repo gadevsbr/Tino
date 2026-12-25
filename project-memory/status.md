@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 101 - Login Bitz paciente v0.22.8
+
+- Login do robô espera mais e traz o texto da tela no erro. Retry de liberação deduplicado na nuvem.
+
+
 ## Etapa 100 - Relatório de quartos reflete o Bitz v0.22.7
 
 - Mapa local (fonte do PDF "enviar relatorio") agora mapeia cinza SUJO e bandeira SUJO como Limpar, manutenção como Interditado. Gerar o relatório (WhatsApp e desktop) força leitura nova do painel UH antes.

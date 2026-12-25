@@ -311,6 +311,8 @@ async function governanceRetry(request, env) {
   if (!room) return json({ error: "quarto inválido" }, 400);
   const selected = (await env.DB.prepare("SELECT id FROM instances ORDER BY last_seen DESC LIMIT 1").first())?.id;
   if (!selected) return json({ error: "nenhuma instalação sincronizada" }, 404);
+  const recent = await env.DB.prepare("SELECT id FROM commands WHERE instance_id=? AND action='room_release' AND contact=? AND status IN ('pending','delivered') LIMIT 1").bind(selected, String(room)).first();
+  if (recent) return json({ ok: true, id: recent.id, already: true });
   const id = crypto.randomUUID(), now = new Date().toISOString();
   await env.DB.prepare("INSERT INTO commands(id,instance_id,account,contact,action,status,created_at,updated_at) VALUES(?,?,?,?,?,'pending',?,?)").bind(id, selected, session.sub, String(room), "room_release", now, now).run();
   return json({ ok: true, id });

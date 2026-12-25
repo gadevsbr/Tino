@@ -42,13 +42,19 @@ class Flow:
         r = self.request
         page.set_default_timeout(45000)
         try:
-            page.locator('#username').wait_for(state='visible')
+            page.locator('#username').wait_for(state='visible', timeout=60000)
+            page.wait_for_timeout(1500)
             page.locator('#username').fill(r['username'])
             page.locator('#password').fill(r['password'])
             page.locator('#loginButton').click()
-            page.locator('#btn-add-reserva').wait_for(state='visible')
+            page.locator('#btn-add-reserva').wait_for(state='visible', timeout=90000)
         except Exception as exc:
-            raise FlowError('login_not_completed') from exc
+            detail = ''
+            try:
+                detail = page.evaluate("() => (document.body.innerText || '').replace(/\\s+/g, ' ').slice(0, 200)")
+            except Exception:
+                pass
+            raise FlowError('login_not_completed:' + detail) from exc
         if r['mode'] == 'login':
             self.result = {'ok': True, 'stage': 'login', 'code': 'authenticated'}
             return
