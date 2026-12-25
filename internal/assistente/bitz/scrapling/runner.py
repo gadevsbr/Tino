@@ -319,44 +319,26 @@ class Flow:
         page.wait_for_timeout(1200)
         for label in ('sim', 'confirmar', 'ok', 'disponibilizar', 'limpeza em massa'):
             # Only confirm inside a visible modal/dialog, never the side panel.
-            clicked = page.evaluate("""(label) => {
-              const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
-              const dialogs = [...document.querySelectorAll('.modal.show, .swal2-container, [role=dialog]')].filter(d => d.offsetParent !== null);
-              for (const d of dialogs) {
-                const el = [...d.querySelectorAll('button, a, .btn')].find(e => norm(e.innerText || e.textContent) === label);
-                if (el) { el.click(); return true; }
-              }
-              return false;
-            }""", label)
-            if clicked:
-                page.wait_for_timeout(1500)
-                return
-
-    def release_room(self, page):
-        """Housekeeper marked the room clean: release it in Bitz.
-        Grey-dirty: Disponibilizar on the card. Dirty flag: mass
-        'Limpar e Disponibilizar'. Maintenance grey is never touched."""
-        number = int(self.request['room'])
-        self.read_panel(page)
-        room = self._room_state(number)
-        title = (room.get('title') or '').lower()
-        if room['status'] == 'interditado' and 'sujo' not in title:
-            raise FlowError('maintenance_block')
-        if room['status'] == 'interditado':
-            self.stage = 'release_disponibilizar'
-            clicked = page.evaluate("""(number) => {
-              for (const h of document.querySelectorAll('h3')) {
-                if (!h.textContent.trim().startsWith(String(number))) continue;
-                let el = h;
-                for (let i = 0; i < 4 && el; i++) { el.click(); el = el.parentElement; }
-                return true;
-              }
-              return false;
-            }""", number)
-            if not clicked:
-                raise FlowError('room_card_not_found')
-            page.wait_for_timeout(2500)
-            if not self._click_text(page, 'Disponibilizar'):
+            opened = False
+            for level in range(5):
+                clicked = page.evaluate("""([number, level]) => {
+                  for (const h of document.querySelectorAll('h3')) {
+                    if (!h.textContent.trim().startsWith(String(number))) continue;
+                    let el = h;
+                    for (let i = 0; i < level && el.parentElement; i++) el = el.parentElement;
+                    el.scrollIntoView({block: 'center'});
+                    el.click();
+                    return true;
+                  }
+                  return false;
+                }""", [number, level])
+                if not clicked:
+                    raise FlowError('room_card_not_found')
+                page.wait_for_timeout(2000)
+                if 'disponibilizar' in self._visible_labels(page).lower():
+                    opened = True
+                    break
+            if not opened or not self._click_text(page, 'Disponibilizar'):
                 raise FlowError('disponibilizar_not_found:' + self._visible_labels(page))
             self._confirm_if_asked(page)
             page.wait_for_timeout(2000)

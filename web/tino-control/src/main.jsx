@@ -26,26 +26,65 @@ function Login({ onReady }) {
 function Brand() { return <div className="brand"><span className="brand-mark"><Bot/></span><div><b>TINO</b><small>Inteligência comercial</small></div></div>; }
 
 function Housekeeping({ onLogout }) {
-  const [data, setData] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(0);
-  async function refresh() { try { setData(await loadGovernance()); setError(""); } catch (err) { if (/401|autorizado/i.test(err.message)) onLogout(); else setError(err.message); } }
+  const [data, setData] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(0), [notice, setNotice] = useState(null);
+  async function refresh() { try { const next = await loadGovernance(); setData(next); setError(""); return next; } catch (err) { if (/401|autorizado/i.test(err.message)) onLogout(); else setError(err.message); return null; } }
   useEffect(() => { refresh(); const timer = setInterval(refresh, 10000); return () => clearInterval(timer); }, []);
-  async function act(room, action) { setBusy(room); try { await governanceAction(room, action); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(0); } }
+  async function waitRelease(room) {
+    for (let i = 0; i < 18; i++) {
+      await new Promise(r => setTimeout(r, 5000));
+      const next = await refresh();
+      const item = next?.queue?.find(q => q.room === room);
+      if (item?.release_status === "released") { setNotice({ kind: "ok", text: `Pronto! Quarto ${room} liberado no sistema.` }); return; }
+      if (item?.release_status?.startsWith("failed")) { setNotice({ kind: "bad", text: `Quarto ${room} está limpo, mas não liberou no sistema. Toque em "Tentar de novo" ou avise a recepção.` }); return; }
+    }
+    setNotice({ kind: "wait", text: `Quarto ${room} marcado como limpo. A liberação no sistema pode demorar mais um pouco.` });
+  }
+  async function act(room, action) {
+    setBusy(room); setNotice(null);
+    try {
+      await governanceAction(room, action);
+      await refresh();
+      if (action === "room_assume") setNotice({ kind: "ok", text: `Quarto ${room} é seu. Bom trabalho!` });
+      if (action === "room_done") { setNotice({ kind: "wait", text: `Quarto ${room} limpo. Liberando no sistema, aguarde…` }); waitRelease(room); }
+    } catch (err) { setNotice({ kind: "bad", text: "Não deu certo. Toque de novo ou avise a recepção." }); }
+    finally { setBusy(0); }
+  }
+  async function retry(room) {
+    setBusy(room);
+    setNotice({ kind: "wait", text: `Tentando liberar o quarto ${room} no sistema, aguarde…` });
+    try { await retryRelease(room); waitRelease(room); }
+    catch (err) { setNotice({ kind: "bad", text: "Não deu certo. Toque de novo ou avise a recepção." }); }
+    finally { setBusy(0); }
+  }
   const queue = data?.queue || [];
   const mine = queue.filter(item => item.by_name === data?.me && item.state === "assumed");
   const free = queue.filter(item => item.state === "pending");
   const done = queue.filter(item => item.state === "done");
-  const card = (item) => <article className="lead-card" key={item.room}><div><span className="avatar">{item.room}</span><div><b>UH {item.room} {item.category}</b><small>{item.kind === "checkin" ? "Entrada hoje" : item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}{item.period ? ` · ${item.period}` : ""}</small></div></div>
-    {item.state === "pending" && <button className="primary" disabled={busy === item.room} onClick={() => act(item.room, "room_assume")}>Assumir</button>}
-    {item.state === "assumed" && item.by_name === data?.me && <button className="primary" disabled={busy === item.room} onClick={() => act(item.room, "room_done")}>Marcar limpo</button>}
-    {item.state === "assumed" && item.by_name !== data?.me && <small>Com {item.by_name}</small>}
-    {item.state === "done" && <small>Limpo por {item.by_name}{item.release_status === "released" ? " · liberado no Bitz" : item.release_status ? " · Bitz: " + item.release_status : ""}</small>}
-    {item.state === "done" && item.release_status && item.release_status !== "released" && <button className="primary" disabled={busy === item.room} onClick={async () => { setBusy(item.room); try { await retryRelease(item.room); setError("Tentando liberar no Bitz de novo… pode levar 1 minuto."); setTimeout(refresh, 20000); setTimeout(refresh, 60000); } catch (err) { setError(err.message); } finally { setBusy(0); } }}>Tentar liberar de novo</button>}</article>;
+  const others = queue.filter(item => item.state === "assumed" && item.by_name !== data?.me);
+  const big = { fontSize: 20, padding: "16px 20px", minHeight: 60, width: "100%" };
+  const card = (item) => <article className="lead-card" key={item.room} style={{ flexDirection: "column", alignItems: "stretch", gap: 12 }}>
+    <div><span className="avatar" style={{ fontSize: 22, width: 56, height: 56 }}>{item.room}</span>
+      <div><b style={{ fontSize: 22 }}>Quarto {item.room}</b>
+      <small style={{ fontSize: 16 }}>{item.kind === "checkin" ? "Hóspede chega hoje" : "Precisa limpar"}</small></div></div>
+    {item.state === "pending" && <button className="primary" style={big} disabled={busy === item.room} onClick={() => act(item.room, "room_assume")}>{busy === item.room ? "Aguarde…" : "Vou limpar este"}</button>}
+    {item.state === "assumed" && item.by_name === data?.me && <button className="primary" style={big} disabled={busy === item.room} onClick={() => act(item.room, "room_done")}>{busy === item.room ? "Aguarde…" : "Terminei, está limpo"}</button>}
+    {item.state === "assumed" && item.by_name !== data?.me && <small style={{ fontSize: 16 }}>{item.by_name} está limpando</small>}
+    {item.state === "done" && item.release_status === "released" && <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · liberado no sistema</small>}
+    {item.state === "done" && !item.release_status && <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · liberando no sistema…</small>}
+    {item.state === "done" && item.release_status && item.release_status !== "released" && <>
+      <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · ainda não liberou no sistema</small>
+      <button className="primary" style={big} disabled={busy === item.room} onClick={() => retry(item.room)}>{busy === item.room ? "Tentando… aguarde" : "Tentar de novo"}</button></>}
+  </article>;
+  const noticeStyle = { fontSize: 20, lineHeight: 1.4, padding: "16px 18px", borderRadius: 12, fontWeight: 600,
+    background: notice?.kind === "ok" ? "#14532d" : notice?.kind === "bad" ? "#7f1d1d" : "#713f12", color: "#fff" };
   return <main className="login-shell"><section className="login-card" style={{maxWidth:720,width:"100%"}}><Brand/>
-    <div className="login-copy"><span className="eyebrow">GOVERNANÇA</span><h1>Olá, {data?.me || ""}</h1><p>{free.length} na fila · {mine.length} com você · {done.length} limpos hoje</p></div>
-    <button className="primary" disabled={busy === -1} onClick={async () => { setBusy(-1); setError(""); try { await refreshScenario(); setError("Atualizando o cenário no Bitz… pode levar 1 minuto."); setTimeout(refresh, 15000); setTimeout(refresh, 45000); } catch (err) { setError(err.message); } finally { setBusy(0); } }}>{busy === -1 ? "Pedindo atualização…" : "Atualizar cenário"}</button>
+    <div className="login-copy"><span className="eyebrow">GOVERNANÇA</span><h1>Olá, {data?.me || ""}</h1>
+    <p style={{ fontSize: 18 }}>{free.length} para limpar · {mine.length} com você · {done.length} prontos hoje</p></div>
+    {notice && <div style={noticeStyle}>{notice.text}</div>}
+    <button className="primary" style={big} disabled={busy === -1} onClick={async () => { setBusy(-1); setNotice({ kind: "wait", text: "Atualizando a lista de quartos, aguarde…" }); try { await refreshScenario(); setTimeout(async () => { await refresh(); setNotice({ kind: "ok", text: "Lista atualizada." }); }, 20000); } catch (err) { setNotice({ kind: "bad", text: "Não deu certo. Toque de novo ou avise a recepção." }); } finally { setBusy(0); } }}>{busy === -1 ? "Atualizando… aguarde" : "Atualizar lista de quartos"}</button>
     {error && <div className="error-line"><AlertTriangle/>{error}</div>}
-    {!data ? <p>Carregando fila…</p> : queue.length === 0 ? <p>Nenhum quarto na fila agora.</p> : <div className="stack">{[...mine, ...free, ...queue.filter(item => item.state === "assumed" && item.by_name !== data?.me), ...done].map(card)}</div>}
-    <button className="logout" onClick={onLogout}><LogOut/>Sair</button></section></main>;
+    {!data ? <p style={{ fontSize: 18 }}>Carregando…</p> : queue.length === 0 ? <p style={{ fontSize: 18 }}>Nenhum quarto para limpar agora.</p> : <div className="stack">{[...mine, ...free, ...others, ...done].map(card)}</div>}
+    <button className="logout" style={{ fontSize: 18, padding: 14 }} onClick={onLogout}><LogOut/>Sair</button></section></main>;
 }
 
 function App() {
