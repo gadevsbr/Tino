@@ -50,7 +50,7 @@ function App() {
   const [authenticated, setAuthenticated] = useState(Boolean(savedToken()));
   const [data, setData] = useState(null), [error, setError] = useState(""), [selected, setSelected] = useState(null), [tab, setTab] = useState("pipeline"), [search, setSearch] = useState(""), [busy, setBusy] = useState("");
   async function refresh() { try { setData(await loadDashboard()); setError(""); } catch (err) { if (/401|autorizado/i.test(err.message)) { clearToken(); setAuthenticated(false); } else setError(err.message); } }
-  useEffect(()=>{ if (!authenticated) return; refresh(); const timer=setInterval(refresh,5000); return()=>clearInterval(timer); },[authenticated]);
+  useEffect(()=>{ if (!authenticated || savedRole() === "camareira") return; refresh(); const timer=setInterval(refresh,5000); return()=>clearInterval(timer); },[authenticated]);
   const contacts = useMemo(()=> (data?.contacts||[]).filter(item=>!search||item.contact.includes(search)||stageLabel(item.stage).toLowerCase().includes(search.toLowerCase())),[data,search]);
   async function command(item, action) { if (action==="restart_quote"&&!confirm("Reiniciar o orçamento deste contato? Os dados do orçamento atual serão descartados.")) return; if(action==="complete"&&!confirm("Encerrar este atendimento e excluir o contato da fila/KDS? Uma nova mensagem poderá iniciar outro atendimento.")) return; setBusy(action); try { await sendCommand(item,action,data.instance.id); await refresh(); if(action==="complete") setSelected(null); } catch(err){setError(err.message)} finally{setBusy("")} }
   if (!authenticated) return <Login onReady={()=>setAuthenticated(true)}/>;
