@@ -1,5 +1,11 @@
 # Estado
 
+## Etapa 104 - Automática principal + grupo fallback v0.23.1
+
+- Causa do browser_or_timeout no login: teto de 60s do DynamicFetcher matava o login paciente. Teto subiu pra 240s.
+- Marcou limpo: tenta liberar no Bitz; se falhar, avisa no grupo das camareiras.
+
+
 ## Etapa 103 - Aviso no grupo das camareiras v0.23.0
 
 - Decisão do Mateus (25/12/2026): parar de liberar no Bitz pelo robô. Marcou limpo, o bot avisa no grupo das camareiras (grupo escolhido em Integração Bitz > Camareiras) e a recepção libera no Bitz.

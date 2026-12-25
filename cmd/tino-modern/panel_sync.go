@@ -167,6 +167,33 @@ func (a *App) RemoveHousekeeper(name string) error {
 	return governance.NewStore(a.hotel.dataDir).RemoveHousekeeper(name)
 }
 
+// releaseOrNotify is the primary path (release in Bitz) with the
+// housekeepers group message as fallback when the automation fails.
+func (a *App) releaseOrNotify(ctx context.Context, room int, by string) (string, error) {
+	runtime := a.hotel
+	if runtime == nil {
+		return "", errors.New("motor do hotel ainda não iniciou")
+	}
+	cfg, password, err := runtime.bitz.Credentials(ctx)
+	if err == nil {
+		var snapshot bitz.PanelSnapshot
+		snapshot, err = bitz.NewBrowserRunner().ReleaseRoom(ctx, cfg, password, room)
+		if err == nil {
+			_ = bitz.NewPanelStore(runtime.dataDir).Save(snapshot, "")
+			for _, item := range snapshot.Rooms {
+				if status, ok := panelStatus(item); ok {
+					_, _ = runtime.rooms.ApplyPanelStatus(ctx, item.Number, status)
+				}
+			}
+			return "released", nil
+		}
+	}
+	if notifyErr := a.notifyCleanRoom(ctx, room, by); notifyErr != nil {
+		return "", fmt.Errorf("Bitz: %v; grupo: %v", err, notifyErr)
+	}
+	return "notified", nil
+}
+
 // notifyCleanRoom tells the housekeepers WhatsApp group a room is clean,
 // so reception releases it in Bitz. (Direct Bitz release was dropped
 // 25/12/2026: the panel automation kept failing.)

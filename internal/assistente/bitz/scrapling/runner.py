@@ -440,7 +440,7 @@ def execute(request):
         try:
             DynamicFetcher.fetch(request['url'].rstrip('/') + '/login', page_action=flow.run,
                                  executable_path=request['browser'], headless=True,
-                                 google_search=False, retries=1, timeout=60000)
+                                 google_search=False, retries=1, timeout=240000)
         except Exception:
             flow.result = {'ok': False, 'stage': flow.stage, 'code': 'browser_or_timeout'}
         # Scrapling logs/swallow page_action exceptions: never infer success from HTTP 200.
@@ -450,7 +450,7 @@ def execute(request):
         # room selection or save action have happened yet.
         safe_early_retry = (
             flow.stage in ('login', 'identity') and
-            flow.result.get('code') in (
+            str(flow.result.get('code','')).split(':')[0] in (
                 'browser_or_timeout', 'login_not_completed',
                 'identity_form_not_opened', 'cpf_field_unavailable',
                 'cpf_search_unavailable', 'cpf_not_resolved',
