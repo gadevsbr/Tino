@@ -223,6 +223,8 @@ func (r *hotelRuntime) executePanelCommand(ctx context.Context, command controlp
 		return r.commercial.Reset(ctx, command.Account, command.Contact)
 	case "complete":
 		return r.commercial.Reset(ctx, command.Account, command.Contact)
+	case "governance_reset":
+		return governance.NewStore(r.dataDir).ClearHistory()
 	case "room_assume", "room_done":
 		room, err := strconv.Atoi(command.Contact)
 		if err != nil {

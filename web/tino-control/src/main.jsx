@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Activity, AlertTriangle, BedDouble, Bot, Building2, CheckCircle2, ChevronLeft, ChevronRight, CirclePause, CirclePlay, Clock3, CloudCog, LogOut, MessageCircle, RefreshCw, RotateCcw, Search, ShieldCheck, Siren, UserRoundCheck, UsersRound, X } from "lucide-react";
-import { clearToken, deleteHousekeeper, governanceAction, loadDashboard, loadGovernance, loadHousekeepers, login, savedRole, savedToken, saveHousekeeper, sendCommand } from "./api.js";
+import { clearToken, deleteHousekeeper, governanceAction, loadDashboard, loadGovernance, loadHousekeepers, login, resetGovernance, savedRole, savedToken, saveHousekeeper, sendCommand } from "./api.js";
 import { isOnline, stageLabel, stages } from "./stages.js";
 import { healthAlerts } from "./health.js";
 import { pageSlice } from "./pagination.js";
@@ -100,7 +100,7 @@ function GovernanceAdmin() {
     <table><thead><tr><th>Nome</th><th>Atualizado</th><th></th></tr></thead><tbody>
       {housekeepers.length ? housekeepers.map(item => <tr key={item.name}><td>{item.name}</td><td>{fmt(item.updated_at)}</td><td><button className="logout" disabled={busy} onClick={() => remove(item)}>Remover</button></td></tr>) : <tr><td colSpan="3" className="empty-cell">Nenhuma camareira cadastrada.</td></tr>}
     </tbody></table>
-    <div className="table-title"><div><h2>Fila de hoje</h2><p>{queue.filter(item => item.state !== "done").length} pendentes · {queue.filter(item => item.state === "done").length} limpos</p></div></div>
+    <div className="table-title"><div><h2>Fila de hoje</h2><p>{queue.filter(item => item.state !== "done").length} pendentes · {queue.filter(item => item.state === "done").length} limpos</p></div><button className="logout" disabled={busy} onClick={async () => { if (!confirm("Limpar a fila e todo o histórico de governança para testar do zero? As camareiras cadastradas ficam.")) return; setBusy(true); try { await resetGovernance(); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); } }}>Limpar fila e histórico</button></div>
     <table><thead><tr><th>UH</th><th>Tipo</th><th>Estado</th></tr></thead><tbody>
       {queue.length ? queue.map(item => <tr key={item.room}><td>{item.room} {item.category}</td><td>{item.kind === "checkin" ? "Entrada hoje" : item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}</td><td>{item.state === "done" ? `Limpo por ${item.by_name}` : item.state === "assumed" ? `Com ${item.by_name}` : "Na fila"}</td></tr>) : <tr><td colSpan="3" className="empty-cell">Nenhum quarto na fila. A fila vem da leitura do painel UH pelo Tino do desktop.</td></tr>}
     </tbody></table></section>;

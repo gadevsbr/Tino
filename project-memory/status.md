@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 96 - Reset da governança v0.22.3
+
+- Botão no painel admin limpa fila e histórico de governança na nuvem e manda o desktop apagar o histórico local (comando governance_reset), para testar do zero. Camareiras cadastradas são mantidas.
+
+
 ## Etapa 95 - Entradas do dia na fila das camareiras v0.22.2
 
 - Quartos com check-in no dia entram na fila de governança com prioridade máxima (Entrada hoje), antes de Limpeza e cinza SUJO. Cadastro das camareiras migrou para o painel admin web (nome+PIN), sem depender da sincronização do desktop.

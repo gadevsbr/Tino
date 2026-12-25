@@ -204,3 +204,11 @@ func (s *Store) Tasks(today string) []Task {
 	}
 	return out
 }
+
+// ClearHistory erases every recorded task (assumed/done) so the queue can be
+// tested from zero. Housekeepers are kept.
+func (s *Store) ClearHistory() error {
+	file := s.load()
+	file.Tasks = nil
+	return s.save(file)
+}

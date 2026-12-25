@@ -1,5 +1,5 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
-const ACTIONS = new Set(["pause", "resume", "takeover", "restart_quote", "complete", "room_assume", "room_done"]);
+const ACTIONS = new Set(["pause", "resume", "takeover", "restart_quote", "complete", "room_assume", "room_done", "governance_reset"]);
 const allowedAction = (value) => ACTIONS.has(value);
 const encoder = new TextEncoder();
 
@@ -276,6 +276,21 @@ async function adminHousekeepers(request, env) {
   return json({ ok: true, name });
 }
 
+async function governanceReset(request, env) {
+  const session = await authorizeDashboard(request, env);
+  if (!session) return json({ error: "não autorizado" }, 401);
+  const selected = (await env.DB.prepare("SELECT id FROM instances ORDER BY last_seen DESC LIMIT 1").first())?.id;
+  if (!selected) return json({ error: "nenhuma instalação sincronizada" }, 404);
+  const id = crypto.randomUUID(), now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM governance_queue WHERE instance_id=?").bind(selected),
+    env.DB.prepare("DELETE FROM commands WHERE instance_id=? AND action IN ('room_assume','room_done','governance_reset')").bind(selected),
+    env.DB.prepare("DELETE FROM audit_log WHERE instance_id=? AND action IN ('room_assume','room_done','governance_reset')").bind(selected),
+    env.DB.prepare("INSERT INTO commands(id,instance_id,account,contact,action,status,created_at,updated_at) VALUES(?,?,?,?,?,'pending',?,?)").bind(id, selected, session.sub, "governance", "governance_reset", now, now)
+  ]);
+  return json({ ok: true, id });
+}
+
 export { allowedAction, cleanHealth, constantTimeEqual, signSession, snapshotHash, syncPlan, verifySession };
 
 export default {
@@ -293,6 +308,7 @@ export default {
       else if (!response && request.method === "POST" && url.pathname === "/api/commands") response = await createCommand(request, env);
       else if (!response && request.method === "GET" && url.pathname === "/api/governance") response = await governance(request, env);
       else if (!response && request.method === "POST" && url.pathname === "/api/governance/action") response = await governanceAction(request, env);
+      else if (!response && request.method === "POST" && url.pathname === "/api/governance/reset") response = await governanceReset(request, env);
       else if (!response && url.pathname === "/api/governance/housekeepers" && ["GET", "POST", "DELETE"].includes(request.method)) response = await adminHousekeepers(request, env);
       return cors(response || json({ error: "rota não encontrada" }, 404), request, env);
     } catch (error) {
