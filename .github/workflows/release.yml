@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: 0.22.3
+  VERSION: 0.22.4
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Governança: botão no painel admin para limpar a fila e todo o histórico e testar do zero. As camareiras cadastradas são mantidas.
+          Governança: botão "Atualizar cenário" no painel das camareiras força a leitura do painel do Bitz na hora, sem esperar o ciclo de 30 minutos.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
