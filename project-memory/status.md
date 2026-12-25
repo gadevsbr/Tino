@@ -1,5 +1,10 @@
 # Estado
 
+## Etapa 92 - Justificativa dos interditados v0.21.5
+
+- Status pela cor validado em uso: 20 interditados exatamente os do painel. Justificativa ainda não lida; busca ampliada para atributos do card, descendentes e ancestrais.
+
+
 ## Etapa 91 - Status do painel pela cor do card v0.21.4
 
 - Diagnóstico real: card sem glifo no texto (40 desconhecidos, 2 check-in). Status passa a ser detectado pela cor de fundo do card (verde/cinza/laranja/vermelho/azul-marinho), com a cor no diagnóstico.

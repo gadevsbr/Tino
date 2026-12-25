@@ -235,10 +235,24 @@ class Flow:
             }
             const cat = (text.match(/\\b(TV|QV|QT|QD|TDV|QDV|QDVM|FDVM|SLX|QFI)\\b/)||[])[1] || '';
             let title = '';
-            for (const el of [card, ...card.querySelectorAll('[title],[data-original-title]')]) {
+            const candidates = [card, ...card.querySelectorAll('[title],[data-original-title],[data-title]')];
+            let ancestor = card.parentElement;
+            for (let i=0;i<6 && ancestor;i++) { candidates.push(ancestor); ancestor = ancestor.parentElement; }
+            for (const el of candidates) {
               if (!el.getAttribute) continue;
-              const t = el.getAttribute('data-original-title') || el.getAttribute('title') || '';
-              if (/interdit|observa|manuten/i.test(t)) { title = t.replace(/<[^>]+>/g,' '); break; }
+              for (const attr of ['data-original-title','title','data-title','data-content','data-bs-original-title']) {
+                const t = el.getAttribute(attr) || '';
+                if (/interdit|observa|manuten/i.test(t)) { title = t.replace(/<[^>]+>/g,' '); break; }
+              }
+              if (title) break;
+            }
+            if (!title) {
+              for (const el of card.querySelectorAll('*')) {
+                for (const attr of el.attributes || []) {
+                  if (/observa|manuten/i.test(attr.value)) { title = attr.value.replace(/<[^>]+>/g,' '); break; }
+                }
+                if (title) break;
+              }
             }
             rooms.push({number: parseInt(m[1],10), category: cat, status,
                         dirty: /^SUJO\\b/.test(text), title, text: text.slice(0,60), bg});
