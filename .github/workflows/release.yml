@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.24.1
+    VERSION: 0.24.2
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Governança: liberação no Bitz por requisição direta (mais rápida e garantida), com clique e aviso no grupo como reserva.
+          Relatório de quartos: quarto com saída e entrada no mesmo dia aparece como SAÍDA E ENTRADA (rosa) no PDF.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
