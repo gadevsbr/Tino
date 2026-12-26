@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.24.0
+    VERSION: 0.24.1
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-                    Governança: painel das camareiras com cores da legenda do PDF, troca Para limpar/Prontos, instalável no celular (PWA) e consumação do frigobar na mensagem do grupo.
+          Governança: liberação no Bitz por requisição direta (mais rápida e garantida), com clique e aviso no grupo como reserva.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
