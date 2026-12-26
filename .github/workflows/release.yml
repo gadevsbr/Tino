@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.23.1
+    VERSION: 0.24.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-                    Governança: marcou limpo, o Tino tenta liberar no Bitz; se não der, avisa no grupo das camareiras do WhatsApp.
+                    Governança: painel das camareiras com cores da legenda do PDF, troca Para limpar/Prontos, instalável no celular (PWA) e consumação do frigobar na mensagem do grupo.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
