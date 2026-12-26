@@ -1,5 +1,11 @@
 # Estado
 
+## Etapa 106 - Bitz por requisição direta v0.24.1
+
+- Mapa capturado pelo Mateus no Network: GET /hotel/painel/uh/situacao_suites e POST /sistema/quarto/quarto/setstatus data={"id","status"} (D disponibiliza, M interditado, L ocupado).
+- Robô lê e libera por chamada direta dentro da sessão; clique fa-unlock e grupo são fallbacks. Correção: edição anterior tinha comido o def release_room.
+
+
 ## Etapa 105 - Painel camareira novo + consumação v0.24.0
 
 - Cards nas cores da legenda do PDF (Entrada amarelo, Limpar roxo, cinza interditado, Pronto verde), troca Para limpar/Prontos, PWA instalável.

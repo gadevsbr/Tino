@@ -198,6 +198,15 @@ class Flow:
         base = self.request['url'].rstrip('/')
         page.goto(base + '/hotel/painel/uh/', wait_until='domcontentloaded')
         try:
+            api_rooms = self._api_rooms(page)
+        except Exception:
+            api_rooms = None
+        if api_rooms:
+            self.panel_data = {'rooms': api_rooms, 'counters': {}}
+            self.result = {'ok': True, 'stage': 'panel', 'code': 'panel_read',
+                           'panel': self.panel_data}
+            return
+        try:
             page.wait_for_function(
                 "Array.from(document.querySelectorAll('h3')).filter(h=>/^\\d{3}/.test(h.textContent.trim())).length>=40",
                 timeout=30000)
@@ -321,12 +330,116 @@ class Flow:
         }""")
         return '|'.join(labels)[:300]
 
-    def _confirm_if_asked(self, page):
-        page.wait_for_timeout(1200)
-        for label in ('sim', 'confirmar', 'ok', 'disponibilizar', 'limpeza em massa'):
-            # Only confirm inside a visible modal/dialog, never the side panel.
-            # Exact flow (Mateus, 25/12): click room > fa-unlock > swal2 SIM,
-            # wait 3s > fa-unlock again > swal2 SIM to release.
+    def _api_rooms(self, page):
+        """Direct internal API (mapped 25/12/2026): GET situacao_suites."""
+        data = page.evaluate("""async () => {
+          const res = await fetch('/hotel/painel/uh/situacao_suites', {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+          if (!res.ok) return null;
+          return await res.json();
+        }""")
+        if not data:
+            return None
+        items = data if isinstance(data, list) else (data.get('quartos') or data.get('suites') or data.get('data') or [])
+        rooms = []
+        for item in items:
+            if not isinstance(item, dict) or not item.get('numero_quarto'):
+                continue
+            attrs = item.get('atributos') or {}
+            text = normalized(str(attrs.get('text') or ''))
+            color = str(attrs.get('color') or '')
+            letter = str(item.get('status') or attrs.get('status') or '')
+            if letter == 'M' or 'interditado' in text or color == 'bg-gray':
+                status = 'interditado'
+            elif 'check' in text and 'in' in text:
+                status = 'checkin'
+            elif 'limpeza' in text:
+                status = 'limpeza'
+            elif 'ocupado' in text or letter == 'L':
+                status = 'ocupado'
+            elif 'disponivel' in text or 'livre' in text or color == 'bg-green':
+                status = 'disponivel'
+            else:
+                status = 'desconhecido'
+            justification = ''
+            for key in ('justificativa', 'motivo', 'observacao_interdicao', 'interdicao', 'manutencao'):
+                if item.get(key):
+                    justification = str(item[key])[:200]
+                    break
+            if not justification and status == 'interditado':
+                # periodo/observacao may carry the block reason; keep short.
+                justification = str(item.get('periodo') or '')[:200]
+            period = ''
+            if item.get('data_inicial') or item.get('data_final'):
+                period = f"{item.get('data_inicial') or ''} - {item.get('data_final') or ''}"
+            rooms.append({
+                'number': int(item['numero_quarto']),
+                'category': str(item.get('abreviacao') or ''),
+                'status': status,
+                'dirty': item.get('is_limpo') is False or normalized(str(item.get('sujo') or '')) == 'sujo',
+                'title': ('Observação: ' + justification) if justification else '',
+                'text': f"{item['numero_quarto']} {item.get('abreviacao') or ''}".strip(),
+                'bg': color,
+                'api_id': item.get('id'),
+                'api_status': letter,
+                'period': period,
+            })
+        return rooms if len(rooms) >= 40 else None
+
+    def _api_set_status(self, page, api_id, letter):
+        return page.evaluate("""async ([id, status]) => {
+          const body = new URLSearchParams({data: JSON.stringify({id: String(id), status})});
+          const res = await fetch('/sistema/quarto/quarto/setstatus', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest'},
+            body,
+          });
+          return res.ok;
+        }""", [api_id, letter])
+
+    def release_room(self, page):
+        number = int(self.request['room'])
+        self.stage = 'release_read'
+        base = self.request['url'].rstrip('/')
+        page.goto(base + '/hotel/painel/uh/', wait_until='domcontentloaded')
+        page.wait_for_timeout(1500)
+        rooms = None
+        try:
+            rooms = self._api_rooms(page)
+        except Exception:
+            rooms = None
+        if rooms:
+            self.panel_data = {'rooms': rooms, 'counters': {}}
+            room = self._room_state(number)
+            if room['status'] == 'interditado':
+                justification = normalized(room.get('title') or '')
+                if 'sujo' not in justification and not room.get('dirty'):
+                    raise FlowError('maintenance_block')
+                self.stage = 'release_disponibilizar'
+                if not self._api_set_status(page, room['api_id'], 'D'):
+                    raise FlowError('setstatus_failed')
+                page.wait_for_timeout(1500)
+                rooms = self._api_rooms(page)
+                if rooms:
+                    self.panel_data = {'rooms': rooms, 'counters': {}}
+                    room = self._room_state(number)
+                if room['status'] == 'interditado':
+                    raise FlowError('still_interdicted')
+            if room.get('dirty'):
+                # Dirty flag: try the same direct call with the clean letter
+                # unknown yet, so fall through to the mass-clean UI below.
+                pass
+            else:
+                self.result = {'ok': True, 'stage': 'panel', 'code': 'room_released',
+                               'panel': self.panel_data}
+                return
+        # Fallback: read the grid and use the click flow / mass clean.
+        self.read_panel(page)
+        room = self._room_state(number)
+        if room['status'] == 'interditado':
+            justification = normalized(room.get('title') or '')
+            if 'sujo' not in justification:
+                raise FlowError('maintenance_block')
+            self.stage = 'release_disponibilizar'
             for attempt in range(2):
                 clicked = page.evaluate("""(number) => {
                   for (const h of document.querySelectorAll('h3')) {
@@ -397,7 +510,8 @@ class Flow:
                 raise FlowError('room_checkbox_not_found')
             if not self._click_text(page, 'Limpeza em Massa'):
                 raise FlowError('mass_clean_not_found')
-            self._confirm_if_asked(page)
+            page.wait_for_timeout(1500)
+            page.evaluate("""() => { const b = document.querySelector('.swal2-confirm'); if (b) b.click(); }""")
             page.wait_for_timeout(2000)
             self.read_panel(page)
             room = self._room_state(number)
