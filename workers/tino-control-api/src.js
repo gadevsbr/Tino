@@ -228,7 +228,7 @@ async function governance(request, env) {
   if (!session) return json({ error: "não autorizado" }, 401);
   const selected = (await env.DB.prepare("SELECT id FROM instances ORDER BY last_seen DESC LIMIT 1").first())?.id;
   if (!selected) return json({ instanceId: null, queue: [], me: session.sub });
-  const queue = await env.DB.prepare("SELECT room,category,kind,period,state,by_name,release_status FROM governance_queue WHERE instance_id=? ORDER BY CASE kind WHEN 'checkin' THEN 0 WHEN 'limpeza' THEN 1 ELSE 2 END, room").bind(selected).all();
+  const queue = await env.DB.prepare("SELECT room,category,kind,period,state,by_name,release_status FROM governance_queue WHERE instance_id=? ORDER BY CASE kind WHEN 'saida-entrada' THEN 0 WHEN 'checkin' THEN 1 WHEN 'limpeza' THEN 2 ELSE 3 END, room").bind(selected).all();
   return json({ instanceId: selected, me: session.sub, queue: queue.results });
 }
 

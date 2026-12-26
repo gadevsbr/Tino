@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 108 - Troca do dia corrigida v0.24.3
+
+- checkin do Bitz olha a reserva seguinte; saída derivada de data_final=hoje. Fila ganha kind saida-entrada (prioridade máxima, rosa "Sai e entra hoje" no painel).
+
 ## Etapa 107 - Saída e entrada no PDF v0.24.2
 
 - Leitura direta expõe checkin/checkout do dia; ocupado com saída+entrada vira SAIDA_ENTRADA (rosa), só saída vira SAIDA, check-in com saída idem. Teste TestPanelStatusSameDayTurnover.

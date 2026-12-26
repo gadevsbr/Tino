@@ -32,6 +32,7 @@ const FRIGOBAR = [
 ];
 // Cores da legenda do PDF de quartos (rooms.Status.RGB).
 const ROOM_COLORS = {
+  "saida-entrada": { bg: "rgb(255,170,170)", label: "Sai e entra hoje" },
   checkin: { bg: "rgb(255,245,0)", label: "Entrada hoje" },
   limpeza: { bg: "rgb(100,5,85)", label: "Limpar" },
   "cinza-sujo": { bg: "rgb(150,150,150)", label: "Limpar" },

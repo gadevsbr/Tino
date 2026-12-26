@@ -137,6 +137,8 @@ func (s *Store) Queue(snapshot bitz.PanelSnapshot, today string) []QueueItem {
 	for _, room := range snapshot.Rooms {
 		kind := ""
 		switch {
+		case room.CheckoutToday && room.CheckinToday && (room.Status == "checkin" || room.Status == "ocupado"):
+			kind = "saida-entrada"
 		case room.Status == "checkin":
 			kind = "checkin"
 		case room.Status == "limpeza":
@@ -152,7 +154,7 @@ func (s *Store) Queue(snapshot bitz.PanelSnapshot, today string) []QueueItem {
 		}
 		items = append(items, item)
 	}
-	priority := map[string]int{"checkin": 0, "limpeza": 1, "cinza-sujo": 2}
+	priority := map[string]int{"saida-entrada": 0, "checkin": 1, "limpeza": 2, "cinza-sujo": 3}
 	sort.Slice(items, func(i, j int) bool {
 		if priority[items[i].Kind] != priority[items[j].Kind] {
 			return priority[items[i].Kind] < priority[items[j].Kind]

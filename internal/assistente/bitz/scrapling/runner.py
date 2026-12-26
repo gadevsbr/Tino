@@ -341,6 +341,8 @@ class Flow:
             return None
         items = data if isinstance(data, list) else (data.get('quartos') or data.get('suites') or data.get('data') or [])
         rooms = []
+        from datetime import datetime
+        today = datetime.now().strftime('%Y-%m-%d')
         for item in items:
             if not isinstance(item, dict) or not item.get('numero_quarto'):
                 continue
@@ -382,8 +384,8 @@ class Flow:
                 'api_id': item.get('id'),
                 'api_status': letter,
                 'period': period,
-                'checkin': bool(item.get('checkin')),
-                'checkout': bool(item.get('checkout')),
+                'checkin': bool(item.get('checkin')) or str(item.get('data_inicial') or '')[:10] == today,
+                'checkout': bool(item.get('checkout')) or str(item.get('data_final') or '')[:10] == today,
             })
         return rooms if len(rooms) >= 40 else None
 
