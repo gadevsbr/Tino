@@ -31,8 +31,17 @@ func panelStatus(room bitz.PanelRoom) (rooms.Status, bool) {
 	case "limpeza":
 		return rooms.Dirty, true
 	case "ocupado":
+		if room.CheckoutToday && room.CheckinToday {
+			return rooms.CheckoutEntry, true
+		}
+		if room.CheckoutToday {
+			return rooms.CheckoutToday, true
+		}
 		return rooms.OccupiedClean, true
 	case "checkin":
+		if room.CheckoutToday {
+			return rooms.CheckoutEntry, true
+		}
 		return rooms.Entry, true
 	}
 	return "", false

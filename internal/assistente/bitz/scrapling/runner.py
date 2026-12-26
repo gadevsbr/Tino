@@ -382,6 +382,8 @@ class Flow:
                 'api_id': item.get('id'),
                 'api_status': letter,
                 'period': period,
+                'checkin': bool(item.get('checkin')),
+                'checkout': bool(item.get('checkout')),
             })
         return rooms if len(rooms) >= 40 else None
 

@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 107 - Saída e entrada no PDF v0.24.2
+
+- Leitura direta expõe checkin/checkout do dia; ocupado com saída+entrada vira SAIDA_ENTRADA (rosa), só saída vira SAIDA, check-in com saída idem. Teste TestPanelStatusSameDayTurnover.
+
 ## Etapa 106 - Bitz por requisição direta v0.24.1
 
 - Mapa capturado pelo Mateus no Network: GET /hotel/painel/uh/situacao_suites e POST /sistema/quarto/quarto/setstatus data={"id","status"} (D disponibiliza, M interditado, L ocupado).

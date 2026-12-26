@@ -23,6 +23,8 @@ type PanelRoom struct {
 	Title         string `json:"title,omitempty"`
 	Text          string `json:"text,omitempty"`
 	Background    string `json:"bg,omitempty"`
+	CheckinToday  bool   `json:"checkin,omitempty"`
+	CheckoutToday bool   `json:"checkout,omitempty"`
 }
 
 // DirtyBlock reports whether a grey room is blocked as dirty awaiting
