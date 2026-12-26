@@ -78,7 +78,7 @@ type Snapshot struct {
 }
 
 type Command struct {
-	ID, Account, Contact, Action string
+	ID, Account, Contact, Action, Payload string
 }
 
 type Config struct {

@@ -25,8 +25,28 @@ function Login({ onReady }) {
 
 function Brand() { return <div className="brand"><span className="brand-mark"><Bot/></span><div><b>TINO</b><small>Inteligência comercial</small></div></div>; }
 
+const FRIGOBAR = [
+  ["Água mineral sem gás", 3], ["Água mineral com gás", 1], ["Refrigerante sortido", 3],
+  ["Baton de chocolate", 3], ["Cerveja longneck", 3], ["Todinho", 2],
+  ["Pipoca doce", 1], ["Amendoim", 1], ["Biscoito", 3],
+];
+// Cores da legenda do PDF de quartos (rooms.Status.RGB).
+const ROOM_COLORS = {
+  checkin: { bg: "rgb(255,245,0)", label: "Entrada hoje" },
+  limpeza: { bg: "rgb(100,5,85)", label: "Limpar" },
+  "cinza-sujo": { bg: "rgb(150,150,150)", label: "Limpar" },
+  done: { bg: "rgb(70,175,80)", label: "Pronto" },
+};
+
 function Housekeeping({ onLogout }) {
   const [data, setData] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(0), [notice, setNotice] = useState(null);
+  const [tab, setTab] = useState("pending"), [consuming, setConsuming] = useState(null), [counts, setCounts] = useState({});
+  const [installPrompt, setInstallPrompt] = useState(null);
+  useEffect(() => {
+    const handler = (e) => { e.preventDefault(); setInstallPrompt(e); };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
   async function refresh() { try { const next = await loadGovernance(); setData(next); setError(""); return next; } catch (err) { if (/401|autorizado/i.test(err.message)) onLogout(); else setError(err.message); return null; } }
   useEffect(() => { refresh(); const timer = setInterval(refresh, 10000); return () => clearInterval(timer); }, []);
   async function waitRelease(room) {
@@ -40,13 +60,13 @@ function Housekeeping({ onLogout }) {
     }
     setNotice({ kind: "wait", text: `Quarto ${room} marcado como limpo. A liberação no sistema pode demorar mais um pouco.` });
   }
-  async function act(room, action) {
+  async function act(room, action, consumption) {
     setBusy(room); setNotice(null);
     try {
-      await governanceAction(room, action);
+      await governanceAction(room, action, consumption);
       await refresh();
       if (action === "room_assume") setNotice({ kind: "ok", text: `Quarto ${room} é seu. Bom trabalho!` });
-      if (action === "room_done") { setNotice({ kind: "wait", text: `Quarto ${room} limpo. Liberando no sistema, aguarde…` }); waitRelease(room); }
+      if (action === "room_done") { setTab("done"); setNotice({ kind: "wait", text: `Quarto ${room} limpo. Liberando no sistema, aguarde…` }); waitRelease(room); }
     } catch (err) { setNotice({ kind: "bad", text: "Não deu certo. Toque de novo ou avise a recepção." }); }
     finally { setBusy(0); }
   }
@@ -58,35 +78,59 @@ function Housekeeping({ onLogout }) {
     finally { setBusy(0); }
   }
   const queue = data?.queue || [];
-  const mine = queue.filter(item => item.by_name === data?.me && item.state === "assumed");
-  const free = queue.filter(item => item.state === "pending");
+  const pending = queue.filter(item => item.state !== "done");
   const done = queue.filter(item => item.state === "done");
-  const others = queue.filter(item => item.state === "assumed" && item.by_name !== data?.me);
+  const shown = tab === "pending" ? [...pending.filter(i => i.by_name === data?.me), ...pending.filter(i => i.by_name !== data?.me)] : done;
   const big = { fontSize: 20, padding: "16px 20px", minHeight: 60, width: "100%" };
-  const card = (item) => <article className="lead-card" key={item.room} style={{ flexDirection: "column", alignItems: "stretch", gap: 12 }}>
-    <div><span className="avatar" style={{ fontSize: 22, width: 56, height: 56 }}>{item.room}</span>
+  const card = (item) => {
+    const color = item.state === "done" ? ROOM_COLORS.done : (ROOM_COLORS[item.kind] || ROOM_COLORS.limpeza);
+    return <article className="lead-card" key={item.room} style={{ flexDirection: "column", alignItems: "stretch", gap: 12, borderLeft: `14px solid ${color.bg}` }}>
+    <div><span className="avatar" style={{ fontSize: 22, width: 56, height: 56, background: color.bg, color: item.kind === "checkin" && item.state !== "done" ? "#081b2e" : "#fff" }}>{item.room}</span>
       <div><b style={{ fontSize: 22 }}>Quarto {item.room}</b>
-      <small style={{ fontSize: 16 }}>{item.kind === "checkin" ? "Hóspede chega hoje" : "Precisa limpar"}</small></div></div>
+      <small style={{ fontSize: 16 }}>{item.state === "done" ? "Pronto" : color.label}{item.state === "assumed" ? ` · ${item.by_name === data?.me ? "com você" : item.by_name + " está limpando"}` : ""}</small></div></div>
     {item.state === "pending" && <button className="primary" style={big} disabled={busy === item.room} onClick={() => act(item.room, "room_assume")}>{busy === item.room ? "Aguarde…" : "Vou limpar este"}</button>}
-    {item.state === "assumed" && item.by_name === data?.me && <button className="primary" style={big} disabled={busy === item.room} onClick={() => act(item.room, "room_done")}>{busy === item.room ? "Aguarde…" : "Terminei, está limpo"}</button>}
-    {item.state === "assumed" && item.by_name !== data?.me && <small style={{ fontSize: 16 }}>{item.by_name} está limpando</small>}
+    {item.state === "assumed" && item.by_name === data?.me && <button className="primary" style={big} disabled={busy === item.room} onClick={() => { setCounts({}); setConsuming(item.room); }}>{busy === item.room ? "Aguarde…" : "Terminei, está limpo"}</button>}
     {item.state === "done" && item.release_status === "released" && <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · liberado no sistema</small>}
     {item.state === "done" && item.release_status === "notified" && <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · avisado no grupo</small>}
-    {item.state === "done" && !item.release_status && <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · avisando no grupo…</small>}
-    {item.state === "done" && item.release_status && item.release_status !== "released" && <>
+    {item.state === "done" && !item.release_status && <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · liberando…</small>}
+    {item.state === "done" && item.release_status && item.release_status !== "released" && item.release_status !== "notified" && <>
       <small style={{ fontSize: 18 }}>Limpo por {item.by_name} · aviso ainda não foi pro grupo</small>
       <button className="primary" style={big} disabled={busy === item.room} onClick={() => retry(item.room)}>{busy === item.room ? "Tentando… aguarde" : "Tentar de novo"}</button></>}
   </article>;
+  };
   const noticeStyle = { fontSize: 20, lineHeight: 1.4, padding: "16px 18px", borderRadius: 12, fontWeight: 600,
     background: notice?.kind === "ok" ? "#14532d" : notice?.kind === "bad" ? "#7f1d1d" : "#713f12", color: "#fff" };
+  const swapBtn = (active) => ({ flex: 1, fontSize: 20, fontWeight: 700, minHeight: 64, borderRadius: 14, border: "2px solid #1e3a52",
+    background: active ? "#0ea5a4" : "#0b2438", color: "#fff" });
+  const consumptionList = FRIGOBAR.map(([item]) => ({ item, qty: counts[item] || 0 })).filter(i => i.qty > 0);
   return <main className="login-shell"><section className="login-card" style={{maxWidth:720,width:"100%"}}><Brand/>
     <div className="login-copy"><span className="eyebrow">GOVERNANÇA</span><h1>Olá, {data?.me || ""}</h1>
-    <p style={{ fontSize: 18 }}>{free.length} para limpar · {mine.length} com você · {done.length} prontos hoje</p></div>
+    <p style={{ fontSize: 18 }}>{pending.length} para limpar · {done.length} prontos hoje</p></div>
+    {installPrompt && <button className="primary" style={big} onClick={async () => { installPrompt.prompt(); await installPrompt.userChoice; setInstallPrompt(null); }}>Instalar o aplicativo no celular</button>}
     {notice && <div style={noticeStyle}>{notice.text}</div>}
+    <div style={{ display: "flex", gap: 10 }}>
+      <button style={swapBtn(tab === "pending")} onClick={() => setTab("pending")}>Para limpar ({pending.length})</button>
+      <button style={swapBtn(tab === "done")} onClick={() => setTab("done")}>Prontos ({done.length})</button>
+    </div>
     <button className="primary" style={big} disabled={busy === -1} onClick={async () => { setBusy(-1); setNotice({ kind: "wait", text: "Atualizando a lista de quartos, aguarde…" }); try { await refreshScenario(); setTimeout(async () => { await refresh(); setNotice({ kind: "ok", text: "Lista atualizada." }); }, 20000); } catch (err) { setNotice({ kind: "bad", text: "Não deu certo. Toque de novo ou avise a recepção." }); } finally { setBusy(0); } }}>{busy === -1 ? "Atualizando… aguarde" : "Atualizar lista de quartos"}</button>
     {error && <div className="error-line"><AlertTriangle/>{error}</div>}
-    {!data ? <p style={{ fontSize: 18 }}>Carregando…</p> : queue.length === 0 ? <p style={{ fontSize: 18 }}>Nenhum quarto para limpar agora.</p> : <div className="stack">{[...mine, ...free, ...others, ...done].map(card)}</div>}
-    <button className="logout" style={{ fontSize: 18, padding: 14 }} onClick={onLogout}><LogOut/>Sair</button></section></main>;
+    {!data ? <p style={{ fontSize: 18 }}>Carregando…</p> : shown.length === 0 ? <p style={{ fontSize: 18 }}>{tab === "pending" ? "Nenhum quarto para limpar agora. 🎉" : "Nenhum quarto pronto ainda."}</p> : <div className="stack">{shown.map(card)}</div>}
+    <button className="logout" style={{ fontSize: 18, padding: 14 }} onClick={onLogout}><LogOut/>Sair</button></section>
+    {consuming && <div style={{ position: "fixed", inset: 0, background: "rgba(4,16,28,.82)", zIndex: 50, overflowY: "auto", padding: 14 }}>
+      <section className="login-card" style={{ maxWidth: 640, margin: "0 auto", width: "100%" }}>
+        <div className="login-copy"><span className="eyebrow">FRIGOBAR · QUARTO {consuming}</span>
+        <h1>O que foi consumido?</h1><p style={{ fontSize: 18 }}>Toque no + do que o hóspede consumiu. Se não consumiu nada, é só confirmar.</p></div>
+        <div className="stack">{FRIGOBAR.map(([item, max]) => <div key={item} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ flex: 1, fontSize: 19 }}>{item}<small style={{ display: "block", opacity: .7 }}>no frigobar: {max}</small></span>
+          <button aria-label={"Menos " + item} style={{ width: 56, height: 56, fontSize: 28, borderRadius: 14 }} disabled={!counts[item]} onClick={() => setCounts(c => ({ ...c, [item]: Math.max(0, (c[item] || 0) - 1) }))}>−</button>
+          <b style={{ fontSize: 24, minWidth: 34, textAlign: "center" }}>{counts[item] || 0}</b>
+          <button aria-label={"Mais " + item} style={{ width: 56, height: 56, fontSize: 28, borderRadius: 14 }} disabled={(counts[item] || 0) >= max} onClick={() => setCounts(c => ({ ...c, [item]: Math.min(max, (c[item] || 0) + 1) }))}>+</button>
+        </div>)}</div>
+        <button className="primary" style={big} disabled={busy === consuming} onClick={async () => { const room = consuming; setConsuming(null); await act(room, "room_done", consumptionList); }}>
+          {consumptionList.length ? `Confirmar limpo e consumação (${consumptionList.reduce((s, i) => s + i.qty, 0)} itens)` : "Confirmar limpo, sem consumação"}</button>
+        <button className="logout" style={{ fontSize: 18, padding: 14 }} onClick={() => setConsuming(null)}>Voltar</button>
+      </section></div>}
+  </main>;
 }
 
 function App() {
@@ -148,3 +192,5 @@ function GovernanceAdmin() {
       {queue.length ? queue.map(item => <tr key={item.room}><td>{item.room} {item.category}</td><td>{item.kind === "checkin" ? "Entrada hoje" : item.kind === "limpeza" ? "Limpeza" : "Cinza SUJO"}</td><td>{item.state === "done" ? `Limpo por ${item.by_name}${item.release_status === "released" ? " · liberado no Bitz" : item.release_status ? " · Bitz: " + item.release_status : ""}` : item.state === "assumed" ? `Com ${item.by_name}` : "Na fila"}</td></tr>) : <tr><td colSpan="3" className="empty-cell">Nenhum quarto na fila. A fila vem da leitura do painel UH pelo Tino do desktop.</td></tr>}
     </tbody></table></section>;
 }
+
+if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {})); }

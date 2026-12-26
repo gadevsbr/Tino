@@ -1,5 +1,11 @@
 # Estado
 
+## Etapa 105 - Painel camareira novo + consumação v0.24.0
+
+- Cards nas cores da legenda do PDF (Entrada amarelo, Limpar roxo, cinza interditado, Pronto verde), troca Para limpar/Prontos, PWA instalável.
+- Consumação do frigobar marcada ao concluir vai na mensagem do grupo (mesmo quando libera automático).
+
+
 ## Etapa 104 - Automática principal + grupo fallback v0.23.1
 
 - Causa do browser_or_timeout no login: teto de 60s do DynamicFetcher matava o login paciente. Teto subiu pra 240s.

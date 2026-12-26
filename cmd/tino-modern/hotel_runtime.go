@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"context"
 	"database/sql"
 	"errors"
@@ -58,7 +59,7 @@ type hotelRuntime struct {
 	// onPanelRefresh re-reads the Bitz UH panel on demand (housekeeper button).
 	onPanelRefresh func(context.Context) error
 	// onRoomDone releases the room in Bitz after housekeeping.
-	onRoomDone func(context.Context, int, string) (string, error)
+	onRoomDone func(context.Context, int, string, string) (string, error)
 }
 
 func openHotelRuntime(parent context.Context, dataDir, version string, settings capability.Settings, clients map[string]*whatsmeow.Client, registry *accounts.Registry, markUnread func(context.Context, string) error) (*hotelRuntime, error) {
@@ -218,6 +219,28 @@ func (r *hotelRuntime) runControlPanel(ctx context.Context) {
 	}
 }
 
+func consumptionText(payload string) string {
+	if strings.TrimSpace(payload) == "" {
+		return ""
+	}
+	var data struct {
+		Consumption []struct {
+			Item string `json:"item"`
+			Qty  int    `json:"qty"`
+		} `json:"consumption"`
+	}
+	if json.Unmarshal([]byte(payload), &data) != nil {
+		return ""
+	}
+	lines := []string{}
+	for _, item := range data.Consumption {
+		if item.Qty > 0 && strings.TrimSpace(item.Item) != "" {
+			lines = append(lines, fmt.Sprintf("• %dx %s", item.Qty, item.Item))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (r *hotelRuntime) executePanelCommand(ctx context.Context, command controlpanel.Command) error {
 	switch command.Action {
 	case "pause", "takeover":
@@ -245,7 +268,7 @@ func (r *hotelRuntime) executePanelCommand(ctx context.Context, command controlp
 		if r.onRoomDone == nil {
 			return errors.New("aviso no grupo indisponível")
 		}
-		status, err := r.onRoomDone(ctx, room, command.Account)
+		status, err := r.onRoomDone(ctx, room, command.Account, consumptionText(command.Payload))
 		if err != nil {
 			_ = store.SetRelease(room, today, "failed: "+err.Error())
 			return err
@@ -266,7 +289,7 @@ func (r *hotelRuntime) executePanelCommand(ctx context.Context, command controlp
 			return err
 		}
 		if r.onRoomDone != nil {
-			status, err := r.onRoomDone(ctx, room, command.Account)
+			status, err := r.onRoomDone(ctx, room, command.Account, consumptionText(command.Payload))
 			if err != nil {
 				_ = store.SetRelease(room, today, "failed: "+err.Error())
 				return err

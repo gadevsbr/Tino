@@ -169,7 +169,7 @@ func (a *App) RemoveHousekeeper(name string) error {
 
 // releaseOrNotify is the primary path (release in Bitz) with the
 // housekeepers group message as fallback when the automation fails.
-func (a *App) releaseOrNotify(ctx context.Context, room int, by string) (string, error) {
+func (a *App) releaseOrNotify(ctx context.Context, room int, by, consumption string) (string, error) {
 	runtime := a.hotel
 	if runtime == nil {
 		return "", errors.New("motor do hotel ainda não iniciou")
@@ -185,10 +185,13 @@ func (a *App) releaseOrNotify(ctx context.Context, room int, by string) (string,
 					_, _ = runtime.rooms.ApplyPanelStatus(ctx, item.Number, status)
 				}
 			}
+			if consumption != "" {
+				_ = a.notifyCleanRoom(ctx, room, by, consumption, true)
+			}
 			return "released", nil
 		}
 	}
-	if notifyErr := a.notifyCleanRoom(ctx, room, by); notifyErr != nil {
+	if notifyErr := a.notifyCleanRoom(ctx, room, by, consumption, false); notifyErr != nil {
 		return "", fmt.Errorf("Bitz: %v; grupo: %v", err, notifyErr)
 	}
 	return "notified", nil
@@ -197,7 +200,7 @@ func (a *App) releaseOrNotify(ctx context.Context, room int, by string) (string,
 // notifyCleanRoom tells the housekeepers WhatsApp group a room is clean,
 // so reception releases it in Bitz. (Direct Bitz release was dropped
 // 25/12/2026: the panel automation kept failing.)
-func (a *App) notifyCleanRoom(ctx context.Context, room int, by string) error {
+func (a *App) notifyCleanRoom(ctx context.Context, room int, by, consumption string, released bool) error {
 	runtime := a.hotel
 	if runtime == nil || runtime.service == nil {
 		return errors.New("motor do hotel ainda não iniciou")
@@ -211,6 +214,12 @@ func (a *App) notifyCleanRoom(ctx context.Context, room int, by string) error {
 		name = "camareira"
 	}
 	body := fmt.Sprintf("✅ Quarto %d limpo por %s. Pode liberar no Bitz.", room, name)
+	if released {
+		body = fmt.Sprintf("✅ Quarto %d limpo por %s e liberado no Bitz.", room, name)
+	}
+	if consumption != "" {
+		body += "\n\n🍫 Consumação do frigobar:\n" + consumption
+	}
 	return runtime.service.SendGroupText(ctx, jid, body)
 }
 

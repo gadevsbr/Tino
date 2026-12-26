@@ -37,8 +37,8 @@ export function sendCommand(contact, action, instanceId) {
 }
 
 export function loadGovernance() { return request("/api/governance"); }
-export function governanceAction(room, action) {
-  return request("/api/governance/action", { method: "POST", body: JSON.stringify({ room, action }) });
+export function governanceAction(room, action, consumption) {
+  return request("/api/governance/action", { method: "POST", body: JSON.stringify({ room, action, consumption }) });
 }
 export function savedRole() {
   const stored = sessionStorage.getItem("tino-control-role");

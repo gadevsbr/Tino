@@ -176,11 +176,11 @@ async function syncBridge(request, env) {
     }
   }
   if (statements.length) await env.DB.batch(statements);
-  const pending = await env.DB.prepare("SELECT id,account,contact,action FROM commands WHERE instance_id=? AND status IN ('pending','delivered') ORDER BY created_at LIMIT 20").bind(instanceId).all();
+  const pending = await env.DB.prepare("SELECT id,account,contact,action,payload FROM commands WHERE instance_id=? AND status IN ('pending','delivered') ORDER BY created_at LIMIT 20").bind(instanceId).all();
   if (pending.results.length) {
     await env.DB.batch(pending.results.map((command) => env.DB.prepare("UPDATE commands SET status='delivered',updated_at=? WHERE id=? AND status='pending'").bind(now, command.id)));
   }
-  return json({ commands: pending.results.map(({ id, account, contact, action }) => ({ ID: id, Account: account, Contact: contact, Action: action })) });
+  return json({ commands: pending.results.map(({ id, account, contact, action, payload }) => ({ ID: id, Account: account, Contact: contact, Action: action, Payload: payload || "" })) });
 }
 
 async function ackCommand(request, env, id) {
@@ -244,9 +244,11 @@ async function governanceAction(request, env) {
   if (!item) return json({ error: "quarto fora da fila" }, 404);
   if (item.state === "done") return json({ error: "quarto já concluído" }, 409);
   if (action === "room_assume" && item.state === "assumed" && item.by_name.toLowerCase() !== session.sub.toLowerCase()) return json({ error: `quarto já assumido por ${item.by_name}` }, 409);
+  const consumption = Array.isArray(data.consumption) ? data.consumption.filter(i => i && Number(i.qty) > 0).slice(0, 30).map(i => ({ item: clean(i.item, 60), qty: Math.min(99, Math.trunc(Number(i.qty))) })) : [];
+  const payload = action === "room_done" && consumption.length ? JSON.stringify({ consumption }) : null;
   const id = crypto.randomUUID(), now = new Date().toISOString();
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO commands(id,instance_id,account,contact,action,status,created_at,updated_at) VALUES(?,?,?,?,?,'pending',?,?)").bind(id, selected, session.sub, String(room), action, now, now),
+    env.DB.prepare("INSERT INTO commands(id,instance_id,account,contact,action,status,created_at,updated_at,payload) VALUES(?,?,?,?,?,'pending',?,?,?)").bind(id, selected, session.sub, String(room), action, now, now, payload),
     env.DB.prepare("INSERT INTO audit_log(instance_id,actor,action,account,contact,created_at) VALUES(?,?,?,?,?,?)").bind(selected, session.sub, action, session.sub, String(room), now),
     env.DB.prepare("UPDATE governance_queue SET state=?,by_name=?,updated_at=? WHERE instance_id=? AND room=?").bind(action === "room_done" ? "done" : "assumed", session.sub, now, selected, room)
   ]);
