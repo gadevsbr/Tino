@@ -339,7 +339,11 @@ class Flow:
         }""")
         if not data:
             return None
-        items = data if isinstance(data, list) else (data.get('quartos') or data.get('suites') or data.get('data') or [])
+        if isinstance(data, dict) and isinstance(data.get('dados'), dict):
+            data = data['dados']
+        items = data if isinstance(data, list) else (data.get('suites') or data.get('quartos') or data.get('data') or [])
+        if isinstance(items, dict):
+            items = list(items.values())
         rooms = []
         from datetime import datetime
         today = datetime.now().strftime('%Y-%m-%d')
@@ -352,7 +356,7 @@ class Flow:
             letter = str(item.get('status') or attrs.get('status') or '')
             if letter == 'M' or 'interditado' in text or color == 'bg-gray':
                 status = 'interditado'
-            elif 'check' in text and 'in' in text:
+            elif letter == 'R' or 'reservado' in text or ('check' in text and 'in' in text):
                 status = 'checkin'
             elif 'limpeza' in text:
                 status = 'limpeza'

@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 109 - Leitura direta desembrulhada v0.24.4
+
+- HAR do Mateus (27/12): situacao_suites responde {dados:{suites:[...]}}; robô não desembrulhava e caía na raspagem. Corrigido + R/reservado vira checkin. Semântica: checkout=saída hoje, checkin=entrada seguinte hoje.
+
 ## Etapa 108 - Troca do dia corrigida v0.24.3
 
 - checkin do Bitz olha a reserva seguinte; saída derivada de data_final=hoje. Fila ganha kind saida-entrada (prioridade máxima, rosa "Sai e entra hoje" no painel).
