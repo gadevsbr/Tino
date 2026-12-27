@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 111 - Mensagens do /att claras v0.25.1
+
+- /att agrupado (Liberaram / Nova entrada hoje / Outras mudanças), antes → depois por quarto, total e desde quando.
+
 ## Etapa 110 - Comando /att v0.25.0
 
 - WhatsApp /att: lê Bitz, compara com att-scenario.json (só desse comando), avisa liberados/novas entradas/mudanças no chat e no grupo das camareiras; primeira vez só salva o cenário.
