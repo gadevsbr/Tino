@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 110 - Comando /att v0.25.0
+
+- WhatsApp /att: lê Bitz, compara com att-scenario.json (só desse comando), avisa liberados/novas entradas/mudanças no chat e no grupo das camareiras; primeira vez só salva o cenário.
+
 ## Etapa 109 - Leitura direta desembrulhada v0.24.4
 
 - HAR do Mateus (27/12): situacao_suites responde {dados:{suites:[...]}}; robô não desembrulhava e caía na raspagem. Corrigido + R/reservado vira checkin. Semântica: checkout=saída hoje, checkin=entrada seguinte hoje.

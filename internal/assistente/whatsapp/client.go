@@ -53,6 +53,7 @@ type Service struct {
 	cfg              config.Config
 	reports          *reports.Generator
 	panelRefresh     func(context.Context) error
+	scenarioDiff     func(context.Context) (string, error)
 	rooms            *rooms.Repository
 	cash             *cash.Repository
 	advances         *advances.Repository
@@ -655,6 +656,19 @@ func (s *Service) onEvent(raw any) {
 			}
 			return
 		}
+		if utils.Normalize(text) == "/att" || utils.Normalize(text) == "att" {
+			if s.scenarioDiff == nil {
+				s.replyText(ctx, evt.Info.Chat, "⏳ /att ainda não está ligado neste Tino.")
+				return
+			}
+			s.replyText(ctx, evt.Info.Chat, "⏳ Conferindo o cenário no Bitz…")
+			reply, err := s.scenarioDiff(ctx)
+			if err != nil {
+				reply = "❌ " + err.Error()
+			}
+			s.replyText(ctx, evt.Info.Chat, reply)
+			return
+		}
 		if isReportCommand(text) {
 			if err := s.sendReport(ctx, evt.Info.Chat); err != nil {
 				slog.Error("send report", "error", err)
@@ -992,6 +1006,9 @@ func isReportCommand(text string) bool {
 
 // SetPanelRefresh wires a fresh Bitz panel read before the rooms report.
 func (s *Service) SetPanelRefresh(fn func(context.Context) error) { s.panelRefresh = fn }
+
+// SetScenarioDiff wires the /att command (scenario change report).
+func (s *Service) SetScenarioDiff(fn func(context.Context) (string, error)) { s.scenarioDiff = fn }
 
 func (s *Service) sendReport(ctx context.Context, to types.JID) error {
 	ctx = context.WithValue(ctx, groupReportKey{}, true)

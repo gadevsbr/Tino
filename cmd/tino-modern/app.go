@@ -640,6 +640,7 @@ func (a *App) restartHotelRuntime() error {
 			_, err := a.syncPanelRooms(ctx)
 			return err
 		})
+		service.SetScenarioDiff(a.scenarioDiff)
 	}
 	a.hotel = runtime
 	a.botError = ""
