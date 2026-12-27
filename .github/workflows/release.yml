@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.24.3
+    VERSION: 0.24.4
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Troca do dia corrigida: quarto com saída e entrada hoje aparece rosa no PDF e como "Sai e entra hoje" no painel das camareiras.
+          Leitura direta do Bitz corrigida: saída e entrada no mesmo dia marca rosa no PDF e "Sai e entra hoje" no painel.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
