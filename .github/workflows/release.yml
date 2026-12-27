@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.25.0
+    VERSION: 0.25.1
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Novo comando /att no WhatsApp: compara o cenário do Bitz com o último salvo e avisa quartos liberados e novas entradas, também no grupo das camareiras.
+          /att com mensagens claras: mudanças agrupadas em Liberaram, Nova entrada hoje e Outras mudanças, com antes e depois de cada quarto.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
