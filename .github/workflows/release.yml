@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.24.4
+    VERSION: 0.25.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Leitura direta do Bitz corrigida: saída e entrada no mesmo dia marca rosa no PDF e "Sai e entra hoje" no painel.
+          Novo comando /att no WhatsApp: compara o cenário do Bitz com o último salvo e avisa quartos liberados e novas entradas, também no grupo das camareiras.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
