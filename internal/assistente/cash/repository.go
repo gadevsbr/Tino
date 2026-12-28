@@ -437,3 +437,46 @@ func Money(cents int64) string {
 	}
 	return fmt.Sprintf("%sR$ %d,%02d", sign, cents/100, cents%100)
 }
+
+// ReplaceImportedDay upserts a day pulled from Bitz: opening is refreshed and
+// only movements previously imported by the same actor are replaced, so manual
+// entries survive. Closed days are left untouched.
+func (r *Repository) ReplaceImportedDay(ctx context.Context, day Day, actor string) (bool, error) {
+	var closed string
+	err := r.db.QueryRowContext(ctx, `SELECT closed_at FROM cash_days WHERE business_date=?`, day.Date).Scan(&closed)
+	if err == nil && closed != "" {
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `INSERT INTO cash_days(business_date,opening_cents,opened_by,created_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(business_date) DO UPDATE SET opening_cents=excluded.opening_cents`, day.Date, day.OpeningCents, actor); err != nil {
+		return false, err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM cash_movements WHERE business_date=? AND actor=?`, day.Date, actor); err != nil {
+		return false, err
+	}
+	index := 0
+	for _, kind := range []string{"ENTRY", "EXIT"} {
+		items := day.Entries
+		if kind == "EXIT" {
+			items = day.Exits
+		}
+		for _, m := range items {
+			index++
+			method := m.Method
+			if kind == "EXIT" {
+				method = "DINHEIRO"
+			}
+			if _, err = tx.ExecContext(ctx, `INSERT INTO cash_movements(business_date,kind,method,amount_cents,description,actor,message_id,created_at) VALUES(?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))`, day.Date, kind, method, m.Cents, m.Description, actor, fmt.Sprintf("bitz-caixa:%s:%d", day.Date, index)); err != nil {
+				return false, err
+			}
+		}
+	}
+	return true, tx.Commit()
+}

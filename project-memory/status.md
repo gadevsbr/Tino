@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 114 - /caixa salva no analítico v0.26.2
+
+- /caixa grava cada dia no analítico de caixa (actor bitz-caixa, substitui só o que ele mesmo importou; dia fechado não mexe) e avisa quantos dias salvou.
+
 ## Etapa 113 - /caixa por dia detalhado v0.26.1
 
 - /caixa gera um PDF por dia (DD-MM-AAAA.pdf), movimento a movimento por método, abertura encadeada dia a dia; despesas sem data na última folha.

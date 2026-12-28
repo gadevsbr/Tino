@@ -94,6 +94,7 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 	// Undated exits land on the last sheet, like the manual sheets.
 	days[dates[len(dates)-1]].Exits = append(days[dates[len(dates)-1]].Exits, undated...)
 	var names []string
+	savedDays := 0
 	var pdfs [][]byte
 	for _, date := range dates {
 		day := days[date]
@@ -102,12 +103,15 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 		if err != nil {
 			return nil, nil, "", err
 		}
+		if saved, err := runtime.cash.ReplaceImportedDay(ctx, *day, "bitz-caixa"); err == nil && saved {
+			savedDays++
+		}
 		opening = day.FinalCents()
 		t, _ := time.Parse("2006-01-02", date)
 		names = append(names, t.Format("02-01-2006")+".pdf")
 		pdfs = append(pdfs, pdf)
 	}
-	caption := fmt.Sprintf("💰 Caixa %s (aberto em %s): %d folha(s), uma por dia.", report.Code, report.Opened, len(pdfs))
+	caption := fmt.Sprintf("💰 Caixa %s (aberto em %s): %d folha(s), uma por dia. Salvo no analítico: %d dia(s).", report.Code, report.Opened, len(pdfs), savedDays)
 	return names, pdfs, caption, nil
 }
 
