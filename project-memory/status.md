@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 115 - Orçamento em comando único v0.27.0
+
+- "orçamento 2 adultos 1 criança 09 anos 30/12/2026 a 04/01/2027" entra direto no fluxo com todos os campos lidos (datas, quartos, adultos, crianças, idades), sem menu nem perguntas repetidas.
+
 ## Etapa 114 - /caixa salva no analítico v0.26.2
 
 - /caixa grava cada dia no analítico de caixa (actor bitz-caixa, substitui só o que ele mesmo importou; dia fechado não mexe) e avisa quantos dias salvou.

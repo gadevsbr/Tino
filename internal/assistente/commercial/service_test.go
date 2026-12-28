@@ -232,11 +232,11 @@ func TestNaturalBudgetPrefillsExplicitFieldsFromFirstRequest(t *testing.T) {
 	now := time.Now()
 	handle(t, s, "prefill-1", "oi", now)
 	r := handle(t, s, "prefill-2", "oi eu quero uma suite para 2 adultos dia 01/04/2027 a 08/05/2027", now.Add(time.Minute))
-	if strings.Join(inputs, ",") != "orçamento,01/04/2027,08/05/2027,1,2" {
+	if strings.Join(inputs, ",") != "orçamento,01/04/2027,08/05/2027,1,2,0" {
 		t.Fatalf("campos explícitos não foram reaproveitados: %v", inputs)
 	}
-	if !strings.Contains(r.Text, "crianças") {
-		t.Fatalf("o fluxo deveria perguntar apenas o dado ausente: %+v", r)
+	if strings.Contains(r.Text, "crianças") {
+		t.Fatalf("comando único não deveria repetir pergunta: %+v", r)
 	}
 }
 
@@ -266,7 +266,7 @@ func TestNaturalBudgetPrefillsChildAgeFromFirstRequest(t *testing.T) {
 	now := time.Now()
 	handle(t, s, "age-prefill-1", "oi", now)
 	r := handle(t, s, "age-prefill-2", "oi quero uma suite do dia 04/1/2027 a 06/01/2027 2 adultos e 1 criança de 02 anos", now.Add(time.Minute))
-	if strings.Join(inputs, ",") != "orçamento,04/01/2027,06/01/2027,1,2,1,2" {
+	if strings.Join(inputs, ",") != "orçamento,04/01/2027,06/01/2027,1,2,1,02" {
 		t.Fatalf("idade explícita não foi reaproveitada: %v", inputs)
 	}
 	if strings.Contains(strings.ToLower(r.Text), "idade") {

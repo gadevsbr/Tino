@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -649,11 +650,11 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		st.AwaitingProof = false
 	}
 	st.ConfigEpoch = config.Epoch
-	if idle {
+	explicitBudget := text == "orçamento" || text == "orcamento" || strings.HasPrefix(text, "orçamento ") || strings.HasPrefix(text, "orcamento ")
+	if idle && !explicitBudget {
 		r.Text = greeting + "\n\n" + menu
 		return finish()
 	}
-	explicitBudget := text == "orçamento" || text == "orcamento"
 	menuBudget := text == "1"
 	budgetChoice := explicitBudget || menuBudget
 	if st.AwaitingChoice && !budgetChoice {
@@ -681,7 +682,11 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		// Reuse it for each consecutive quote step and stop at the first field
 		// that was not stated, so the guest is not asked to repeat information.
 		if explicitBudget && !strings.EqualFold(strings.TrimSpace(guestMessage), "orçamento") && !strings.EqualFold(strings.TrimSpace(guestMessage), "orcamento") {
-			q, e = s.prefillQuote(ctx, in.Account, in.Contact, guestMessage, assist, q)
+			var fed bool
+			q, fed, e = s.prefillOneShot(ctx, in.Account, in.Contact, guestMessage, q)
+			if e == nil && q.Active && !fed {
+				q, e = s.prefillQuote(ctx, in.Account, in.Contact, guestMessage, assist, q)
+			}
 			if e != nil {
 				return Reply{}, e
 			}
@@ -864,4 +869,69 @@ func formatBRL(cents int64) string {
 		whole = whole[:i] + "." + whole[i:]
 	}
 	return fmt.Sprintf("R$ %s,%02d", whole, cents%100)
+}
+
+var (
+	oneShotDateRE     = regexp.MustCompile(`\b(\d{1,2})/(\d{1,2})/(\d{4})\b`)
+	oneShotAdultsRE   = regexp.MustCompile(`(?i)(\d+)\s*adultos?`)
+	oneShotChildrenRE = regexp.MustCompile(`(?i)(\d+)\s*crian[çc]as?`)
+	oneShotRoomsRE    = regexp.MustCompile(`(?i)(\d+)\s*quartos?`)
+	oneShotAgesRE     = regexp.MustCompile(`(?i)(\d{1,2})\s*anos?`)
+)
+
+// prefillOneShot parses "orçamento 2 adultos 1 criança 09 anos 30/12/2026 a
+// 04/01/2027" deterministically and feeds each quote step in order, stopping
+// at the first field that was not stated.
+func (s *Service) prefillOneShot(ctx context.Context, account, contact, message string, current QuoteReply) (QuoteReply, bool, error) {
+	if !current.Active {
+		return current, false, nil
+	}
+	dates := oneShotDateRE.FindAllStringSubmatch(message, -1)
+	if len(dates) < 2 {
+		return current, false, nil
+	}
+	format := func(d []string) string {
+		day, _ := strconv.Atoi(d[1])
+		month, _ := strconv.Atoi(d[2])
+		return fmt.Sprintf("%02d/%02d/%s", day, month, d[3])
+	}
+	steps := []string{format(dates[0]), format(dates[1])}
+	rooms := "1"
+	if m := oneShotRoomsRE.FindStringSubmatch(message); m != nil {
+		rooms = m[1]
+	}
+	steps = append(steps, rooms)
+	adults := oneShotAdultsRE.FindStringSubmatch(message)
+	if adults == nil {
+		return current, false, nil
+	}
+	steps = append(steps, adults[1])
+	children := "0"
+	if m := oneShotChildrenRE.FindStringSubmatch(message); m != nil {
+		children = m[1]
+	}
+	steps = append(steps, children)
+	if children != "0" {
+		ages := oneShotAgesRE.FindAllStringSubmatch(message, -1)
+		if len(ages) == 0 {
+			steps = steps[:len(steps)-1]
+		} else {
+			parts := make([]string, len(ages))
+			for i, age := range ages {
+				parts[i] = age[1]
+			}
+			steps = append(steps, strings.Join(parts, ","))
+		}
+	}
+	for _, step := range steps {
+		next, err := s.runQuote(ctx, account, contact, step)
+		if err != nil {
+			return current, true, err
+		}
+		current = next
+		if !current.Active {
+			break
+		}
+	}
+	return current, true, nil
 }
