@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.26.0
+    VERSION: 0.26.1
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Novo comando /caixa no WhatsApp: gera a folha do caixa inteiro direto do Bitz. Na primeira vez pede o link do caixa aberto e guarda.
+          /caixa agora manda uma folha detalhada por dia, um PDF separado para cada dia do caixa, movimento a movimento.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
