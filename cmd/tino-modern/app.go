@@ -641,6 +641,7 @@ func (a *App) restartHotelRuntime() error {
 			return err
 		})
 		service.SetScenarioDiff(a.scenarioDiff)
+		service.SetCashSheet(a.cashSheet)
 	}
 	a.hotel = runtime
 	a.botError = ""

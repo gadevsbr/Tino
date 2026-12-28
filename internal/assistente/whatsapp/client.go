@@ -54,6 +54,7 @@ type Service struct {
 	reports          *reports.Generator
 	panelRefresh     func(context.Context) error
 	scenarioDiff     func(context.Context) (string, error)
+	cashSheet        func(context.Context, string) ([]byte, string, error)
 	rooms            *rooms.Repository
 	cash             *cash.Repository
 	advances         *advances.Repository
@@ -669,6 +670,28 @@ func (s *Service) onEvent(raw any) {
 			s.replyText(ctx, evt.Info.Chat, reply)
 			return
 		}
+		if s.cashSheet != nil && (utils.Normalize(text) == "/caixa" || utils.Normalize(text) == "caixa" || strings.Contains(text, "confcaixa/")) {
+			s.replyText(ctx, evt.Info.Chat, "⏳ Puxando o caixa no Bitz…")
+			pdf, caption, err := s.cashSheet(ctx, text)
+			if err != nil {
+				s.replyText(ctx, evt.Info.Chat, "❌ "+err.Error())
+				return
+			}
+			if len(pdf) == 0 {
+				s.replyText(ctx, evt.Info.Chat, caption)
+				return
+			}
+			up, err := s.client.Upload(ctx, pdf, whatsmeow.MediaDocument)
+			if err != nil {
+				s.replyText(ctx, evt.Info.Chat, "❌ Não consegui enviar a folha.")
+				return
+			}
+			name := "Folha de Caixa.pdf"
+			pages := uint32(1)
+			doc := &waE2E.DocumentMessage{URL: &up.URL, DirectPath: &up.DirectPath, MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength, Mimetype: proto.String("application/pdf"), FileName: &name, Title: &name, PageCount: &pages, Caption: proto.String(caption)}
+			_, _ = s.sendMessage(ctx, evt.Info.Chat, &waE2E.Message{DocumentMessage: doc})
+			return
+		}
 		if isReportCommand(text) {
 			if err := s.sendReport(ctx, evt.Info.Chat); err != nil {
 				slog.Error("send report", "error", err)
@@ -1009,6 +1032,9 @@ func (s *Service) SetPanelRefresh(fn func(context.Context) error) { s.panelRefre
 
 // SetScenarioDiff wires the /att command (scenario change report).
 func (s *Service) SetScenarioDiff(fn func(context.Context) (string, error)) { s.scenarioDiff = fn }
+
+// SetCashSheet wires the /caixa command (whole-cash sheet PDF).
+func (s *Service) SetCashSheet(fn func(context.Context, string) ([]byte, string, error)) { s.cashSheet = fn }
 
 func (s *Service) sendReport(ctx context.Context, to types.JID) error {
 	ctx = context.WithValue(ctx, groupReportKey{}, true)

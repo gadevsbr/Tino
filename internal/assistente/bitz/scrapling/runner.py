@@ -64,6 +64,9 @@ class Flow:
         if r['mode'] == 'release_room':
             self.release_room(page)
             return
+        if r['mode'] == 'cash_report':
+            self.cash_report(page)
+            return
 
         self.stage = 'identity'
         modal = page.locator('#modal-reserva')
@@ -528,6 +531,30 @@ class Flow:
         self.result = {'ok': True, 'stage': 'panel', 'code': 'room_released',
                        'panel': self.panel_data}
 
+    def cash_report(self, page):
+        """GET /sistema/relatorio/caixas/<id>/A and parse summary rows."""
+        self.stage = 'cash_report'
+        cash_id = str(self.request.get('room') or '')
+        data = page.evaluate("""async (id) => {
+          const res = await fetch('/sistema/relatorio/caixas/' + id + '/A', {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+          if (!res.ok) return null;
+          const html = await res.text();
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+          const rows = [];
+          for (const tr of doc.querySelectorAll('tr')) {
+            const cells = [...tr.querySelectorAll('td,th')].map(c => (c.innerText || '').replace(/\s+/g, ' ').trim());
+            if (cells.length === 2 && cells[0] && /R\$|BRL/.test(cells[1])) rows.push(cells);
+          }
+          const text = (doc.body.innerText || '').replace(/\s+/g, ' ');
+          const grab = (re) => { const m = text.match(re); return m ? m[1] : ''; };
+          return {rows, code: grab(/Código:\s*(\d+)/), opened: grab(/Data Abertura:\s*([0-9/]+ [0-9:]+)/),
+                  closed: grab(/Data Fechamento:\s*([0-9/]+ [0-9:]+)/)};
+        }""", cash_id)
+        if not data or not data.get('rows'):
+            raise FlowError('cash_report_empty')
+        self.result = {'ok': True, 'stage': 'cash', 'code': 'cash_read', 'cash': data}
+
+
     def verify_model(self, page, selected, categories):
         state = page.evaluate('''()=>{const r=vueReserva.reserva;return {
             checkin:r.data_reserva,checkout:r.data_saida,status:r.situacao,payment:r.forma_pagamento,
@@ -545,9 +572,9 @@ class Flow:
 
 
 def execute(request):
-    if request.get('mode') not in ('login', 'probe', 'create', 'rooms', 'release_room'):
+    if request.get('mode') not in ('login', 'probe', 'create', 'rooms', 'release_room', 'cash_report'):
         return {'ok': False, 'stage': 'input', 'code': 'invalid_mode'}
-    if request['mode'] not in ('login', 'rooms', 'release_room'):
+    if request['mode'] not in ('login', 'rooms', 'release_room', 'cash_report'):
         try:
             start = datetime.strptime(request['checkin'], '%d/%m/%Y')
             end = datetime.strptime(request['checkout'], '%d/%m/%Y')

@@ -159,3 +159,9 @@ func (r *ScraplingRunner) ReleaseRoom(ctx context.Context, cfg Config, password 
 	}
 	return snapshot, nil
 }
+
+// CashReport reads the analytical cash report for a confcaixa id.
+func (r *ScraplingRunner) CashReport(ctx context.Context, cfg Config, password string, cashID int) (CashReport, error) {
+	result, err := r.runRoom(ctx, "cash_report", cfg, password, ReservationRequest{}, cashID)
+	return result.Cash, err
+}

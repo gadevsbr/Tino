@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 112 - Comando /caixa v0.26.0
+
+- /caixa no WhatsApp: primeira vez pede o link confcaixa e guarda o id; puxa GET /sistema/relatorio/caixas/<id>/A, gera folha do caixa inteiro (abertura, dinheiro/cartão/pix/depósito, despesas) e manda o PDF.
+
 ## Etapa 111 - Mensagens do /att claras v0.25.1
 
 - /att agrupado (Liberaram / Nova entrada hoje / Outras mudanças), antes → depois por quarto, total e desde quando.
