@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.25.1
+    VERSION: 0.26.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          /att com mensagens claras: mudanças agrupadas em Liberaram, Nova entrada hoje e Outras mudanças, com antes e depois de cada quarto.
+          Novo comando /caixa no WhatsApp: gera a folha do caixa inteiro direto do Bitz. Na primeira vez pede o link do caixa aberto e guarda.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
