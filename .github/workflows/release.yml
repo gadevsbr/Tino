@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.26.1
+    VERSION: 0.26.2
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          /caixa agora manda uma folha detalhada por dia, um PDF separado para cada dia do caixa, movimento a movimento.
+          /caixa agora também salva cada dia no analítico de caixa do Tino, sem apagar lançamentos manuais nem mexer em dia fechado.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
