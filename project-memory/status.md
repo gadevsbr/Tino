@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 116 - Orçamento único também p/ operador v0.27.1
+
+- Comando único de orçamento funciona no chat de operador (sessão guiada alimentada de uma vez), não só no atendimento ao hóspede.
+
 ## Etapa 115 - Orçamento em comando único v0.27.0
 
 - "orçamento 2 adultos 1 criança 09 anos 30/12/2026 a 04/01/2027" entra direto no fluxo com todos os campos lidos (datas, quartos, adultos, crianças, idades), sem menu nem perguntas repetidas.

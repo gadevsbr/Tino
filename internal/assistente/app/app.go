@@ -211,6 +211,30 @@ func (a *App) Handle(ctx context.Context, user, messageID, text string) (string,
 		return quote, nil
 	case commands.StartQuote:
 		session := conversation.Session{User: user, Type: "QUOTE_CHECKIN", Status: conversation.Active, Payload: "{}"}
+		if cmd.Text != "" {
+			if err := a.sessions.Save(ctx, session); err != nil {
+				return "", err
+			}
+			// One-shot: "orçamento 2 adultos 1 criança 09 anos 30/12/2026 a 04/01/2027"
+			steps := oneShotQuoteSteps(cmd.Text)
+			reply := ""
+			for _, step := range steps {
+				var err error
+				reply, err = a.handleQuoteSession(ctx, session, step)
+				if err != nil {
+					return "", err
+				}
+				if active, _, err := a.sessions.Active(ctx, user); err == nil {
+					session = active
+				}
+				if session.Status != conversation.Active {
+					break
+				}
+			}
+			if reply != "" {
+				return reply, nil
+			}
+		}
 		if err := a.sessions.Save(ctx, session); err != nil {
 			return "", err
 		}

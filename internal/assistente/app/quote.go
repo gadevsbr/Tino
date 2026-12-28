@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -115,4 +116,39 @@ func (a *App) finishQuote(ctx context.Context, session conversation.Session, p q
 		return "❌ Não consegui consultar os valores totais na OmniBees agora. Nenhum preço foi estimado. Envie orçamento para tentar de novo.", nil
 	}
 	return quote, nil
+}
+
+var (
+	oneShotDateRE     = regexp.MustCompile(`\b(\d{1,2})/(\d{1,2})/(\d{4})\b`)
+	oneShotAdultsRE   = regexp.MustCompile(`(?i)(\d+)\s*adultos?`)
+	oneShotChildrenRE = regexp.MustCompile(`(?i)(\d+)\s*crian[çc]as?`)
+	oneShotAgesRE     = regexp.MustCompile(`(?i)(\d{1,2})\s*anos?`)
+)
+
+// oneShotQuoteSteps turns "orçamento 2 adultos 1 criança 09 anos 30/12/2026 a
+// 04/01/2027" into the guided session answers, in order. No child stated
+// means zero children.
+func oneShotQuoteSteps(message string) []string {
+	dates := oneShotDateRE.FindAllStringSubmatch(message, -1)
+	adults := oneShotAdultsRE.FindStringSubmatch(message)
+	if len(dates) < 2 || adults == nil {
+		return nil
+	}
+	format := func(d []string) string {
+		day, _ := strconv.Atoi(d[1])
+		month, _ := strconv.Atoi(d[2])
+		return fmt.Sprintf("%02d/%02d/%s", day, month, d[3])
+	}
+	steps := []string{format(dates[0]), format(dates[1]), adults[1]}
+	children := "0"
+	if m := oneShotChildrenRE.FindStringSubmatch(message); m != nil {
+		children = m[1]
+	}
+	steps = append(steps, children)
+	if children != "0" {
+		for _, age := range oneShotAgesRE.FindAllStringSubmatch(message, -1) {
+			steps = append(steps, age[1])
+		}
+	}
+	return steps
 }

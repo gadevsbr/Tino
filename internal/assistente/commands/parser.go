@@ -93,6 +93,9 @@ func Parse(input string) Command {
 	if n == "orcamento" || n == "novo orcamento" {
 		return Command{Kind: StartQuote}
 	}
+	if strings.HasPrefix(n, "orcamento ") {
+		return Command{Kind: StartQuote, Text: strings.TrimSpace(input)}
+	}
 	if n == "caixa" || n == "caixa hoje" || n == "saldo caixa" {
 		return Command{Kind: CashStatus}
 	}
