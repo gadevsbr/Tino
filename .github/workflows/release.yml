@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.27.1
+    VERSION: 0.28.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-                    Orçamento em comando único agora funciona também no chat de operador: "orçamento 2 adultos 09/01/2027 a 13/01/2027" responde direto.
+                    Pacotes no orçamento: check-in 30/12 ou 31/12 vira PACOTE REVEILLON com mínimo de 04 diárias e segunda confirmação se for menos; fins de semana de janeiro viram PACOTE START com mínimo de 02.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
