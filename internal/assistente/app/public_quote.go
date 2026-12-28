@@ -26,6 +26,7 @@ type publicQuotePayload struct {
 	RoomData                                        []publicRoom
 	TotalAdults, TotalChildren                      int
 	GroupAges                                       []int
+	Confirmed                                       bool
 }
 
 func publicQuoteKey(account, contact string) string {
@@ -92,6 +93,13 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		return commercial.QuoteReply{Text: prompt, Active: true}, nil
 	}
 	switch session.Type {
+	case "PUBLIC_QUOTE_CONFIRM_PACKAGE":
+		if normalized == "sim" || normalized == "confirmar" || normalized == "confirmo" {
+			p.Confirmed = true
+			return a.finishPublicRooms(ctx, session, p, fetch)
+		}
+		session.Status = "COMPLETED"
+		return commercial.QuoteReply{Text: "Orçamento cancelado. Quando quiser, envie orçamento de novo."}, a.sessions.Save(ctx, session)
 	case "PUBLIC_QUOTE_CHECKIN":
 		date, ok := parseQuoteDate(text)
 		if !ok || !publicCheckInAllowed(date, time.Now()) {
@@ -199,6 +207,15 @@ func (a *App) advancePublicRoom(ctx context.Context, session conversation.Sessio
 func (a *App) finishPublicRooms(ctx context.Context, session conversation.Session, p publicQuotePayload, fetch func(context.Context, omnibees.Search) (omnibees.Result, error)) (commercial.QuoteReply, error) {
 	checkIn, _ := parseQuoteDate(p.CheckIn)
 	checkOut, _ := parseQuoteDate(p.CheckOut)
+	if label, min, needs := packageRule(checkIn, checkOut); needs && !p.Confirmed {
+		session.Type = "PUBLIC_QUOTE_CONFIRM_PACKAGE"
+		data, _ := json.Marshal(p)
+		session.Payload = string(data)
+		if err := a.sessions.Save(ctx, session); err != nil {
+			return commercial.QuoteReply{}, err
+		}
+		return commercial.QuoteReply{Text: packagePrompt(label, min, checkIn, checkOut), Active: true}, nil
+	}
 	messages := make([]string, 0, len(p.RoomData))
 	categories := []omnibees.Category{}
 	plan := &commercial.QuotePlan{CheckIn: p.CheckIn, CheckOut: p.CheckOut, Rooms: make([]commercial.QuoteRoom, 0, len(p.RoomData))}
@@ -233,6 +250,9 @@ func (a *App) finishPublicRooms(ctx context.Context, session conversation.Sessio
 			plan = nil
 			break
 		}
+	}
+	if label, _, _ := packageRule(checkIn, checkOut); label != "" && len(messages) > 0 {
+		messages[0] = "*" + label + "*\n\n" + messages[0]
 	}
 	return commercial.QuoteReply{Messages: messages, Categories: categories, Plan: plan}, nil
 }

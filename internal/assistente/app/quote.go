@@ -19,6 +19,7 @@ type quotePayload struct {
 	Adults   int    `json:"adults"`
 	Children int    `json:"children"`
 	Ages     []int  `json:"ages"`
+	Confirmed bool  `json:"confirmed"`
 }
 
 func parseQuoteDate(text string) (time.Time, bool) {
@@ -38,6 +39,14 @@ func (a *App) handleQuoteSession(ctx context.Context, session conversation.Sessi
 	}
 	text = strings.TrimSpace(text)
 	switch session.Type {
+	case "QUOTE_CONFIRM_PACKAGE":
+		normalized := strings.ToLower(strings.TrimSpace(text))
+		if normalized == "sim" || normalized == "confirmar" || normalized == "confirmo" {
+			p.Confirmed = true
+			return a.finishQuote(ctx, session, p)
+		}
+		session.Status = "COMPLETED"
+		return "Orçamento cancelado. Quando quiser, envie orçamento de novo.", a.sessions.Save(ctx, session)
 	case "QUOTE_CHECKIN":
 		date, ok := parseQuoteDate(text)
 		if !ok {
@@ -103,6 +112,10 @@ func (a *App) saveQuoteStep(ctx context.Context, session conversation.Session, p
 func (a *App) finishQuote(ctx context.Context, session conversation.Session, p quotePayload) (string, error) {
 	checkIn, _ := parseQuoteDate(p.CheckIn)
 	checkOut, _ := parseQuoteDate(p.CheckOut)
+	if label, min, needs := packageRule(checkIn, checkOut); needs && !p.Confirmed {
+		session.Type = "QUOTE_CONFIRM_PACKAGE"
+		return a.saveQuoteStep(ctx, session, p, packagePrompt(label, min, checkIn, checkOut))
+	}
 	search, err := omnibees.NewSearch(checkIn, checkOut, p.Adults, p.Ages)
 	if err != nil {
 		return "❌ Dados do orçamento inválidos: " + err.Error(), nil
@@ -114,6 +127,9 @@ func (a *App) finishQuote(ctx context.Context, session conversation.Session, p q
 	quote, err := a.quoteFetch(ctx, search)
 	if err != nil {
 		return "❌ Não consegui consultar os valores totais na OmniBees agora. Nenhum preço foi estimado. Envie orçamento para tentar de novo.", nil
+	}
+	if label, _, _ := packageRule(checkIn, checkOut); label != "" {
+		quote = "*" + label + "*\n\n" + quote
 	}
 	return quote, nil
 }
@@ -151,4 +167,27 @@ func oneShotQuoteSteps(message string) []string {
 		}
 	}
 	return steps
+}
+
+// packageRule returns the package label and minimum nights for special dates:
+// check-in 30/12 or 31/12 = PACOTE REVEILLON (min 4); January weekends
+// (Fri/Sat/Sun check-in) = PACOTE START (min 2). needs is true when the stay
+// is shorter than the minimum and needs a second confirmation.
+func packageRule(checkIn, checkOut time.Time) (string, int, bool) {
+	nights := int(checkOut.Sub(checkIn).Hours() / 24)
+	if checkIn.Month() == time.December && (checkIn.Day() == 30 || checkIn.Day() == 31) {
+		return fmt.Sprintf("PACOTE REVEILLON %d", checkIn.Year()+1), 4, nights < 4
+	}
+	if checkIn.Month() == time.January {
+		switch checkIn.Weekday() {
+		case time.Friday, time.Saturday, time.Sunday:
+			return fmt.Sprintf("PACOTE START %d", checkIn.Year()), 2, nights < 2
+		}
+	}
+	return "", 0, false
+}
+
+func packagePrompt(label string, min int, checkIn, checkOut time.Time) string {
+	nights := int(checkOut.Sub(checkIn).Hours() / 24)
+	return fmt.Sprintf("*%s*\n\n⚠️ Atenção: para este período o pacote mínimo é de %02d diárias, e o orçamento pedido tem %d diária(s) (%s a %s).\n\nQuer que eu envie o orçamento mesmo assim? Responda *sim* para confirmar ou *cancelar*.", label, min, nights, checkIn.Format("02/01/2006"), checkOut.Format("02/01/2006"))
 }

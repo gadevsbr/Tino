@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 117 - Pacotes Reveillon/Start v0.28.0
+
+- Check-in 30/12 ou 31/12: *PACOTE REVEILLON* no orçamento, mínimo 04 diárias com segunda confirmação se menor. Fins de semana de janeiro (sex/sáb/dom): *PACOTE START*, mínimo 02. Vale p/ hóspede e operador.
+
 ## Etapa 116 - Orçamento único também p/ operador v0.27.1
 
 - Comando único de orçamento funciona no chat de operador (sessão guiada alimentada de uma vez), não só no atendimento ao hóspede.
