@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.26.2
+    VERSION: 0.27.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          /caixa agora também salva cada dia no analítico de caixa do Tino, sem apagar lançamentos manuais nem mexer em dia fechado.
+                    Orçamento em comando único: "orçamento 2 adultos 1 criança 09 anos 30/12/2026 a 04/01/2027" já cai na escolha da categoria, sem menu nem perguntas repetidas.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
