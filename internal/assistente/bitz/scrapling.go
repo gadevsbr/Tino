@@ -28,6 +28,12 @@ type CashReport struct {
 	Code   string      `json:"code"`
 	Opened string      `json:"opened"`
 	Closed string      `json:"closed"`
+	Moves  []CashMove  `json:"movements"`
+}
+
+type CashMove struct {
+	Section string   `json:"section"`
+	Cells   []string `json:"cells"`
 }
 
 func (r *ScraplingRunner) TestAccess(ctx context.Context, cfg Config, password string) error {

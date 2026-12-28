@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 113 - /caixa por dia detalhado v0.26.1
+
+- /caixa gera um PDF por dia (DD-MM-AAAA.pdf), movimento a movimento por método, abertura encadeada dia a dia; despesas sem data na última folha.
+
 ## Etapa 112 - Comando /caixa v0.26.0
 
 - /caixa no WhatsApp: primeira vez pede o link confcaixa e guarda o id; puxa GET /sistema/relatorio/caixas/<id>/A, gera folha do caixa inteiro (abertura, dinheiro/cartão/pix/depósito, despesas) e manda o PDF.

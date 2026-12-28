@@ -545,9 +545,26 @@ class Flow:
             const cells = [...tr.querySelectorAll('td,th')].map(c => (c.innerText || '').replace(/\s+/g, ' ').trim());
             if (cells.length === 2 && cells[0] && /R\$|BRL/.test(cells[1])) rows.push(cells);
           }
+          const movements = [];
+          let section = '';
+          const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT);
+          let node;
+          while ((node = walker.nextNode())) {
+            const t = (node.innerText || '').replace(/\s+/g, ' ').trim();
+            if (/^Recebimentos (Hospedagens|Reservas|Day Use|Restaurante|Vendas)$/.test(t)) section = t.replace('Recebimentos ', '');
+            if (t === 'Despesas' && node.children.length === 0) section = 'Despesas';
+            if (node.tagName === 'TR') {
+              const cells = [...node.querySelectorAll('td,th')].map(c => (c.innerText || '').replace(/\s+/g, ' ').trim());
+              if (cells.length >= 3 && /^\d{2}\/\d{2}\/(\d{2}|\d{4})/.test(cells[0])) {
+                movements.push({section, cells});
+              } else if (section === 'Despesas' && cells.length === 3 && /^\d+$/.test(cells[0])) {
+                movements.push({section, cells: ['', '', cells[1], cells[2]]});
+              }
+            }
+          }
           const text = (doc.body.innerText || '').replace(/\s+/g, ' ');
           const grab = (re) => { const m = text.match(re); return m ? m[1] : ''; };
-          return {rows, code: grab(/Código:\s*(\d+)/), opened: grab(/Data Abertura:\s*([0-9/]+ [0-9:]+)/),
+          return {rows, movements, code: grab(/Código:\s*(\d+)/), opened: grab(/Data Abertura:\s*([0-9/]+ [0-9:]+)/),
                   closed: grab(/Data Fechamento:\s*([0-9/]+ [0-9:]+)/)};
         }""", cash_id)
         if not data or not data.get('rows'):

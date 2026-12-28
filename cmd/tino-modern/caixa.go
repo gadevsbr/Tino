@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -16,13 +17,14 @@ import (
 )
 
 var confcaixaRE = regexp.MustCompile(`confcaixa/(\d+)`)
+var moveDateRE = regexp.MustCompile(`^(\d{2})/(\d{2})/(\d{2,4})`)
 
 // cashSheet handles /caixa: first time asks for the open cash link, then
-// pulls the analytical report and renders the whole-cash sheet PDF.
-func (a *App) cashSheet(ctx context.Context, link string) ([]byte, string, error) {
+// pulls the analytical report and renders one detailed sheet per day.
+func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, string, error) {
 	runtime := a.hotel
 	if runtime == nil {
-		return nil, "", fmt.Errorf("motor do hotel ainda não iniciou")
+		return nil, nil, "", fmt.Errorf("motor do hotel ainda não iniciou")
 	}
 	path := filepath.Join(runtime.dataDir, "caixa-link.json")
 	cashID := 0
@@ -37,51 +39,117 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]byte, string, error
 		}
 	}
 	if cashID == 0 {
-		return nil, "💰 Me manda o link do caixa aberto (o endereço com /sistema/confcaixa/…) que eu guardo e gero a folha. Nas próximas é só /caixa.", nil
+		return nil, nil, "💰 Me manda o link do caixa aberto (o endereço com /sistema/confcaixa/…) que eu guardo e gero as folhas. Nas próximas é só /caixa.", nil
 	}
 	cfg, password, err := runtime.bitz.Credentials(ctx)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	report, err := bitz.NewBrowserRunner().CashReport(ctx, cfg, password, cashID)
 	if err != nil {
-		return nil, "", fmt.Errorf("não consegui puxar o caixa %d: %v. Se o caixa trocou, manda /caixa com o link novo", cashID, err)
+		return nil, nil, "", fmt.Errorf("não consegui puxar o caixa %d: %v. Se o caixa trocou, manda /caixa com o link novo", cashID, err)
 	}
-	day := cash.Day{Date: time.Now().Format("2006-01-02")}
-	seen := map[string]bool{}
+	opening := int64(0)
 	for _, row := range report.Rows {
-		label := strings.TrimSuffix(strings.TrimSpace(row[0]), ":")
-		cents := parseBRL(row[1])
-		key := strings.ToLower(label)
-		if seen[key] {
+		if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(row[0]), ":"), "saldo inicial") {
+			opening = parseBRL(row[1])
+		}
+	}
+	days := map[string]*cash.Day{}
+	var undated []cash.Movement
+	for _, move := range report.Moves {
+		if len(move.Cells) < 3 {
 			continue
 		}
-		seen[key] = true
-		switch {
-		case key == "saldo inicial":
-			day.OpeningCents = cents
-		case key == "dinheiro":
-			day.Entries = append(day.Entries, cash.Movement{Kind: "entrada", Method: "DINHEIRO", Description: "Caixa inteiro", Cents: cents})
-		case key == "total cartão":
-			day.Entries = append(day.Entries, cash.Movement{Kind: "entrada", Method: "CARTAO", Description: "Caixa inteiro", Cents: cents})
-		case key == "pix":
-			day.Entries = append(day.Entries, cash.Movement{Kind: "entrada", Method: "PIX", Description: "Caixa inteiro", Cents: cents})
-		case key == "total depósito" && cents > 0:
-			day.Entries = append(day.Entries, cash.Movement{Kind: "entrada", Method: "PIX", Description: "Depósito", Cents: cents})
-		case (key == "despesas" || key == "descontos" || key == "sangrias" || key == "compras" || key == "cortesias") && cents > 0:
-			day.Exits = append(day.Exits, cash.Movement{Kind: "saida", Method: "DINHEIRO", Description: label, Cents: cents})
+		value := parseBRL(move.Cells[len(move.Cells)-1])
+		desc := moveDescription(move)
+		if move.Section == "Despesas" {
+			undated = append(undated, cash.Movement{Kind: "saida", Method: "DINHEIRO", Description: desc + " (sem data no Bitz)", Cents: value})
+			continue
+		}
+		m := moveDateRE.FindStringSubmatch(move.Cells[0])
+		if m == nil {
+			continue
+		}
+		year := m[3]
+		if len(year) == 2 {
+			year = "20" + year
+		}
+		date := year + "-" + m[2] + "-" + m[1]
+		day := days[date]
+		if day == nil {
+			day = &cash.Day{Date: date}
+			days[date] = day
+		}
+		day.Entries = append(day.Entries, cash.Movement{Kind: "entrada", Method: moveMethod(move.Cells), Description: desc, Cents: value})
+	}
+	if len(days) == 0 {
+		return nil, nil, "", fmt.Errorf("relatório do caixa %d veio sem movimentações com data", cashID)
+	}
+	dates := make([]string, 0, len(days))
+	for date := range days {
+		dates = append(dates, date)
+	}
+	sort.Strings(dates)
+	// Undated exits land on the last sheet, like the manual sheets.
+	days[dates[len(dates)-1]].Exits = append(days[dates[len(dates)-1]].Exits, undated...)
+	var names []string
+	var pdfs [][]byte
+	for _, date := range dates {
+		day := days[date]
+		day.OpeningCents = opening
+		pdf, err := cash.PDF(*day, time.Local)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		opening = day.FinalCents()
+		t, _ := time.Parse("2006-01-02", date)
+		names = append(names, t.Format("02-01-2006")+".pdf")
+		pdfs = append(pdfs, pdf)
+	}
+	caption := fmt.Sprintf("💰 Caixa %s (aberto em %s): %d folha(s), uma por dia.", report.Code, report.Opened, len(pdfs))
+	return names, pdfs, caption, nil
+}
+
+func moveMethod(cells []string) string {
+	text := strings.ToUpper(strings.Join(cells, " "))
+	switch {
+	case strings.Contains(text, "PIX"):
+		return "PIX"
+	case strings.Contains(text, "DINHEIRO"):
+		return "DINHEIRO"
+	case strings.Contains(text, "DEPÓSITO") || strings.Contains(text, "DEPOSITO") || strings.Contains(text, "TRANSFER"):
+		return "PIX"
+	default:
+		return "CARTAO"
+	}
+}
+
+func moveDescription(move bitz.CashMove) string {
+	cells := move.Cells
+	uh := ""
+	for _, cell := range cells {
+		if regexp.MustCompile(`^\d{3}-`).MatchString(cell) {
+			uh = " qto " + cell[:3]
 		}
 	}
-	pdf, err := cash.PDF(day, time.Local)
-	if err != nil {
-		return nil, "", err
+	section := move.Section
+	if section == "" {
+		section = "Recebimento"
 	}
-	caption := fmt.Sprintf("💰 Folha do caixa %s (aberto em %s) — caixa inteiro.", report.Code, report.Opened)
-	return pdf, caption, nil
+	if section == "Despesas" && len(cells) >= 3 {
+		return cells[2]
+	}
+	return section + uh
 }
 
 func parseBRL(value string) int64 {
-	value = strings.NewReplacer("R$", "", "BRL", "", ".", "", ",", ".", " ", "").Replace(value)
+	negative := strings.Contains(value, "-")
+	value = strings.NewReplacer("R$", "", "BRL", "", ".", "", ",", ".", " ", "", "-", "").Replace(value)
 	f, _ := strconv.ParseFloat(value, 64)
-	return int64(f*100 + 0.5)
+	cents := int64(f*100 + 0.5)
+	if negative {
+		return -cents
+	}
+	return cents
 }
