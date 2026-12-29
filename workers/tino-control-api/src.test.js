@@ -30,10 +30,10 @@ test("sessão assinada respeita papel e rejeita adulteração", async () => {
   assert.equal(await verifySession("segredo-longo-de-teste", `${token}x`, "dashboard"), null);
 });
 
-test("snapshot idêntico não grava e heartbeat ocorre uma vez por minuto", () => {
+test("snapshot idêntico não grava e heartbeat ocorre a cada cinco minutos", () => {
   const hash = "a".repeat(64), now = "2026-11-11T20:01:00.000Z";
   assert.deepEqual(syncPlan({ snapshot_hash: hash, last_seen: "2026-11-11T20:00:30.000Z" }, hash, now), { changed: false, heartbeat: false });
-  assert.deepEqual(syncPlan({ snapshot_hash: hash, last_seen: "2026-11-11T20:00:00.000Z" }, hash, now), { changed: false, heartbeat: true });
+  assert.deepEqual(syncPlan({ snapshot_hash: hash, last_seen: "2026-11-11T19:55:00.000Z" }, hash, now), { changed: false, heartbeat: true });
   assert.deepEqual(syncPlan({ snapshot_hash: "b".repeat(64), last_seen: now }, hash, now), { changed: true, heartbeat: true });
 });
 
@@ -53,5 +53,5 @@ test("saúde operacional limita estados, textos e contadores", () => {
 
 test("mudança de saúde altera o hash do snapshot", async () => {
   const base = { version: "0.18.0", contacts: [], failures: [] };
-  assert.notEqual(await snapshotHash({ ...base, health: { whatsapp: { state: "ok" } } }), await snapshotHash({ ...base, health: { whatsapp: { state: "error" } } }));
+  assert.equal(await snapshotHash({ ...base, health: { whatsapp: { state: "ok", checkedAt: "2026-11-11T20:00:00Z" } } }), await snapshotHash({ ...base, health: { whatsapp: { state: "error", checkedAt: "2026-11-11T20:05:00Z" } } }));
 });

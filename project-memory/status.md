@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 118 - D1: hash sem saúde v0.28.1
+
+- Saúde (timestamps) fora do hash do snapshot: painel não apaga/reinsere contatos+fila a cada sync. Heartbeat do Worker 5 min.
+
 ## Etapa 117 - Pacotes Reveillon/Start v0.28.0
 
 - Check-in 30/12 ou 31/12: *PACOTE REVEILLON* no orçamento, mínimo 04 diárias com segunda confirmação se menor. Fins de semana de janeiro (sex/sáb/dom): *PACOTE START*, mínimo 02. Vale p/ hóspede e operador.

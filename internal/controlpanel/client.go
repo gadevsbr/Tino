@@ -179,13 +179,16 @@ func (c Client) Login(ctx context.Context, username, password string) (string, e
 func (c Client) Sync(ctx context.Context, snapshot Snapshot) ([]Command, error) {
 	snapshot.InstanceID = c.InstanceID
 	snapshot.OnlineAt = time.Now().UTC().Format(time.RFC3339)
+	// Health is excluded from the hash on purpose: its timestamps change on
+	// every sync and would make the Worker delete+reinsert all contacts and
+	// the governance queue in D1 every few seconds. Health still rides along
+	// and is saved on the Worker's heartbeat.
 	payload, err := json.Marshal(struct {
 		Version    string
 		Contacts   []Contact
 		Failures   []Failure
-		Health     Health
 		Governance Governance
-	}{snapshot.Version, snapshot.Contacts, snapshot.Failures, snapshot.Health, snapshot.Governance})
+	}{snapshot.Version, snapshot.Contacts, snapshot.Failures, snapshot.Governance})
 	if err != nil {
 		return nil, err
 	}

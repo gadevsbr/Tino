@@ -59,14 +59,14 @@ function cleanHealth(value) {
 async function snapshotHash(data) {
   const supplied = clean(data.snapshotHash, 64).toLowerCase();
   if (/^[a-f0-9]{64}$/.test(supplied)) return supplied;
-  const payload = JSON.stringify([clean(data.version, 40), data.contacts, data.failures, cleanHealth(data.health)]);
+  const payload = JSON.stringify([clean(data.version, 40), data.contacts, data.failures, data.governance || null]);
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(payload))), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function syncPlan(current, hash, now) {
   const changed = !current || current.snapshot_hash !== hash;
   const lastSeen = current ? Date.parse(current.last_seen) : NaN;
-  const heartbeat = !current || changed || !Number.isFinite(lastSeen) || lastSeen <= Date.parse(now) - 60_000;
+  const heartbeat = !current || changed || !Number.isFinite(lastSeen) || lastSeen <= Date.parse(now) - 300_000;
   return { changed, heartbeat };
 }
 
