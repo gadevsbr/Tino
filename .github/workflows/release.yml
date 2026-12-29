@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.28.1
+    VERSION: 0.28.2
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção do consumo do D1: a sincronização com o painel não apaga e reinsere mais contatos e fila a cada poucos segundos.
+          PACOTE REVEILLON e PACOTE START agora valem também no orçamento de operador via link do OmniBees, com a mesma segunda confirmação abaixo do mínimo.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
