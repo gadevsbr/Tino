@@ -204,9 +204,17 @@ func (a *App) Handle(ctx context.Context, user, messageID, text string) (string,
 		if err != nil {
 			return "❌ " + err.Error(), nil
 		}
+		if label, min, needs := packageRule(search.CheckIn, search.CheckOut); needs {
+			session := conversation.Session{User: user, Type: "QUOTE_CONFIRM_PACKAGE", Status: conversation.Active, Payload: "{}"}
+			payload := quotePayload{CheckIn: search.CheckIn.Format("02/01/2006"), CheckOut: search.CheckOut.Format("02/01/2006"), Adults: search.Adults, Children: search.Children, Ages: search.Ages, Link: cmd.Text, Discount: cmd.Discount}
+			return a.saveQuoteStep(ctx, session, payload, packagePrompt(label, min, search.CheckIn, search.CheckOut))
+		}
 		quote, err := a.quoteFetch(ctx, search)
 		if err != nil {
 			return "❌ Não consegui consultar os valores totais na OmniBees agora. Confira o link e tente novamente; nenhum preço foi estimado.", nil
+		}
+		if label, _, _ := packageRule(search.CheckIn, search.CheckOut); label != "" {
+			quote = "*" + label + "*\n\n" + quote
 		}
 		return quote, nil
 	case commands.StartQuote:

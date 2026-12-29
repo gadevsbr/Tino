@@ -20,6 +20,8 @@ type quotePayload struct {
 	Children int    `json:"children"`
 	Ages     []int  `json:"ages"`
 	Confirmed bool  `json:"confirmed"`
+	Link      string `json:"link,omitempty"`
+	Discount  int    `json:"discount,omitempty"`
 }
 
 func parseQuoteDate(text string) (time.Time, bool) {
@@ -116,7 +118,13 @@ func (a *App) finishQuote(ctx context.Context, session conversation.Session, p q
 		session.Type = "QUOTE_CONFIRM_PACKAGE"
 		return a.saveQuoteStep(ctx, session, p, packagePrompt(label, min, checkIn, checkOut))
 	}
-	search, err := omnibees.NewSearch(checkIn, checkOut, p.Adults, p.Ages)
+	var search omnibees.Search
+	var err error
+	if p.Link != "" {
+		search, err = omnibees.ParseLink(p.Link, p.Discount)
+	} else {
+		search, err = omnibees.NewSearch(checkIn, checkOut, p.Adults, p.Ages)
+	}
 	if err != nil {
 		return "❌ Dados do orçamento inválidos: " + err.Error(), nil
 	}

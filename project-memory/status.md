@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 119 - Pacotes no orçamento por link v0.28.2
+
+- Orçamento de operador via link OmniBees também recebe *PACOTE REVEILLON/START* e segunda confirmação abaixo do mínimo.
+
 ## Etapa 118 - D1: hash sem saúde v0.28.1
 
 - Saúde (timestamps) fora do hash do snapshot: painel não apaga/reinsere contatos+fila a cada sync. Heartbeat do Worker 5 min.
