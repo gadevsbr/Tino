@@ -49,6 +49,7 @@ type Reply struct {
 	Text             string
 	Messages         []string
 	Handled, Handoff bool
+	HandoffSummary   string
 	GroupRequest     string
 	SelectionPrompt  string
 	AfterSelection   string
@@ -588,6 +589,9 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	}
 	r := Reply{Handled: true}
 	finish := func() (Reply, error) {
+		if r.Handoff && r.HandoffSummary == "" {
+			r.HandoffSummary = handoffSummary(st, guestMessage)
+		}
 		if err := s.save(ctx, in, st); err != nil {
 			return Reply{}, err
 		}
@@ -934,4 +938,56 @@ func (s *Service) prefillOneShot(ctx context.Context, account, contact, message 
 		}
 	}
 	return current, true, nil
+}
+
+// handoffSummary tells the human where the conversation stopped, so they do
+// not need to reread it. Built only from state the bot already holds.
+func handoffSummary(st state, lastMessage string) string {
+	var b strings.Builder
+	if st.Plan != nil {
+		fmt.Fprintf(&b, "Orçamento: %s a %s", st.Plan.CheckIn, st.Plan.CheckOut)
+		adults, children := 0, 0
+		for _, room := range st.Plan.Rooms {
+			adults += room.Adults
+			children += len(room.Ages)
+		}
+		fmt.Fprintf(&b, ", %d quarto(s), %d adulto(s)", len(st.Plan.Rooms), adults)
+		if children > 0 {
+			fmt.Fprintf(&b, ", %d criança(s)", children)
+		}
+		b.WriteString("\n")
+	}
+	if len(st.Categories) > 0 {
+		names := make([]string, len(st.Categories))
+		for i, c := range st.Categories {
+			names[i] = c.Name
+		}
+		b.WriteString("Categorias enviadas: " + strings.Join(names, ", ") + "\n")
+	}
+	if st.SelectedCategory != nil {
+		b.WriteString("Categoria escolhida: " + st.SelectedCategory.Name + "\n")
+	}
+	if st.AwaitingProof {
+		b.WriteString("Aguardando comprovante de pagamento.\n")
+	}
+	if msg := strings.TrimSpace(lastMessage); msg != "" {
+		if len([]rune(msg)) > 200 {
+			msg = string([]rune(msg)[:200]) + "…"
+		}
+		b.WriteString("Última mensagem: " + msg)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// Funnel counts contacts per pipeline stage, for the operator command.
+func (s *Service) Funnel(ctx context.Context) (map[string]int, int, error) {
+	items, err := s.Pipeline(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	counts := map[string]int{}
+	for _, item := range items {
+		counts[item.Stage]++
+	}
+	return counts, len(items), nil
 }

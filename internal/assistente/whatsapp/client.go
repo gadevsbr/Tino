@@ -55,6 +55,7 @@ type Service struct {
 	panelRefresh     func(context.Context) error
 	scenarioDiff     func(context.Context) (string, error)
 	cashSheet        func(context.Context, string) ([]string, [][]byte, string, error)
+	transcribe       func(context.Context, []byte, string) (string, error)
 	rooms            *rooms.Repository
 	cash             *cash.Repository
 	advances         *advances.Repository
@@ -539,7 +540,7 @@ func (s *Service) onEvent(raw any) {
 					return
 				}
 			}
-			s.handleGuest(ctx, account, contact, string(evt.Info.ID), text, evt.Info.Chat, evt.Message.GetAudioMessage() != nil)
+			s.handleGuestAudio(ctx, account, contact, string(evt.Info.ID), text, evt.Info.Chat, evt.Message.GetAudioMessage())
 			return
 		}
 		if (imageMessage != nil || document != nil) && s.commercialTestActive(ctx, account, contact) {

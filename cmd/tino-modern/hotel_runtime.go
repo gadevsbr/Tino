@@ -126,6 +126,7 @@ func openHotelRuntime(parent context.Context, dataDir, version string, settings 
 		})
 		svc.SetMarkUnread(markUnread)
 		svc.SetGuestAssistant(assist)
+		svc.SetTranscriber(groq.Transcribe)
 		services[account.ID] = svc
 	}
 	service := services[accounts.Operacao]

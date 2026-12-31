@@ -1,5 +1,11 @@
 # Estado
 
+## Etapa 121 - Áudio, resumo de handoff e funil v0.30.0
+
+- Áudio do hóspede transcrito via Groq Whisper (mesma chave) e tratado como texto; falha mantém handoff.
+- Aviso de handoff leva resumo (orçamento, categorias, onde travou, última mensagem).
+- Comando de operador funil: contatos por etapa do atendimento.
+
 ## Etapa 120 - Pré-reserva por requisição direta v0.29.0
 
 - Mapeado do HAR do Mateus (30/12): get_pessoa_by_documento -> get_quartos_reserva -> disponibilidade-uh -> verifica-quarto -> POST save com o modelo vueReserva. Wizard de cliques vira fallback (só se falhar antes de salvar; save nunca repete).

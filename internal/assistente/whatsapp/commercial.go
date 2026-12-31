@@ -43,6 +43,12 @@ var catalogCategories = func() []catalog.Category {
 
 func (s *Service) SetGuestAssistant(fn commercial.AssistantFunc) { s.commercial.SetAssistant(fn) }
 
+// SetTranscriber enables guest voice-note transcription. When unset or on
+// failure, audio keeps the previous behavior: handoff to a human.
+func (s *Service) SetTranscriber(fn func(context.Context, []byte, string) (string, error)) {
+	s.transcribe = fn
+}
+
 func (s *Service) enableCommercial(ctx context.Context) error {
 	if s.app == nil {
 		return errors.New("operator application required")
@@ -257,6 +263,27 @@ func (s *Service) handleCommercialOperator(ctx context.Context, account, operato
 	var err error
 	handled := true
 	switch {
+	case n == "funil" || n == "/funil":
+		counts, total, ferr := s.commercial.Funnel(ctx)
+		if ferr != nil {
+			err = ferr
+			break
+		}
+		labels := []struct{ key, label string }{
+			{"new", "Novos"}, {"collecting", "Coletando dados do orçamento"},
+			{"quote_sent", "Orçamento enviado"}, {"suite_selected", "Categoria escolhida"},
+			{"pre_reservation", "Pré-reserva em andamento"}, {"awaiting_approval", "Aguardando aprovação"},
+			{"approved", "Aprovados"}, {"human", "Com atendente humano"},
+		}
+		var b strings.Builder
+		b.WriteString("📊 *Funil do atendimento*\n")
+		for _, l := range labels {
+			if counts[l.key] > 0 {
+				b.WriteString(l.label + ": " + strconv.Itoa(counts[l.key]) + "\n")
+			}
+		}
+		b.WriteString("Total de contatos: " + strconv.Itoa(total))
+		reply = b.String()
 	case s.paymentConfirmationCommand(ctx, operator, text):
 		var job bitz.Job
 		job, err = s.bitzJobs.ConfirmPayment(ctx, paymentConfirmationCode(text))
@@ -495,6 +522,20 @@ func (s *Service) handleGuest(ctx context.Context, account, contact, messageID, 
 	s.handleGuestAs(ctx, account, contact, contact, messageID, text, chat, false, audio)
 }
 
+// handleGuestAudio transcribes a voice note and treats it as typed text.
+// Any failure keeps the previous behavior: handoff to a human.
+func (s *Service) handleGuestAudio(ctx context.Context, account, contact, messageID, text string, chat types.JID, audioMsg *waE2E.AudioMessage) {
+	if audioMsg != nil && s.transcribe != nil && s.client != nil {
+		if data, err := s.client.Download(ctx, audioMsg); err == nil {
+			if transcript, terr := s.transcribe(ctx, data, audioMsg.GetMimetype()); terr == nil && strings.TrimSpace(transcript) != "" {
+				s.handleGuestAs(ctx, account, contact, contact, messageID, transcript, chat, false, false)
+				return
+			}
+		}
+	}
+	s.handleGuestAs(ctx, account, contact, contact, messageID, text, chat, false, audioMsg != nil)
+}
+
 func commercialTestContact(operator string) string {
 	return "operator-test:" + operator
 }
@@ -533,7 +574,11 @@ func (s *Service) handleGuestAs(ctx context.Context, account, stateContact, disp
 			_ = s.markUnread(ctx, chat.String())
 		}
 		// No guest body or quote details are copied into notifications/logs.
-		notice := "🔔 Hóspede solicitou atendimento humano.\nContato: " + displayContact + "\nO automático está pausado até retomada explícita.\nPara retomar: comercial retomar " + displayContact
+		notice := "🔔 Hóspede solicitou atendimento humano.\nContato: " + displayContact
+		if result.HandoffSummary != "" {
+			notice += "\n" + result.HandoffSummary
+		}
+		notice += "\nO automático está pausado até retomada explícita.\nPara retomar: comercial retomar " + displayContact
 		for _, number := range s.auth.Numbers() {
 			s.replyText(ctx, types.NewJID(number, types.DefaultUserServer), notice)
 		}

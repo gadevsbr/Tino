@@ -2,6 +2,7 @@ package guestai
 
 import (
 	"bytes"
+	"mime/multipart"
 	"context"
 	"encoding/json"
 	"errors"
@@ -125,4 +126,64 @@ func (c *Client) Test(ctx context.Context) error {
 		return errors.New("Groq nÃ£o passou no teste de interpretaÃ§Ã£o")
 	}
 	return nil
+}
+
+// Transcribe converts a guest voice note to text via Groq Whisper, using the
+// same key as the dialogue assistant. Audio is never stored.
+func (c *Client) Transcribe(ctx context.Context, audio []byte, mime string) (string, error) {
+	if c == nil || c.store == nil {
+		return "", errors.New("Groq não configurado")
+	}
+	cfg, key, err := c.store.Credentials(ctx)
+	if err != nil || !cfg.Enabled || key == "" {
+		return "", errors.New("Groq desativado")
+	}
+	if len(audio) == 0 || len(audio) > 20<<20 {
+		return "", errors.New("áudio fora do limite")
+	}
+	ext := "ogg"
+	if strings.Contains(mime, "mp4") || strings.Contains(mime, "m4a") {
+		ext = "m4a"
+	} else if strings.Contains(mime, "mpeg") || strings.Contains(mime, "mp3") {
+		ext = "mp3"
+	}
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	part, err := w.CreateFormFile("file", "audio."+ext)
+	if err != nil {
+		return "", err
+	}
+	if _, err = part.Write(audio); err != nil {
+		return "", err
+	}
+	w.WriteField("model", "whisper-large-v3-turbo")
+	w.WriteField("language", "pt")
+	w.Close()
+	endpoint := strings.Replace(c.endpoint, "/chat/completions", "/audio/transcriptions", 1)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &buf)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("transcrição indisponível: HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if err = json.Unmarshal(raw, &out); err != nil || strings.TrimSpace(out.Text) == "" {
+		return "", errors.New("transcrição vazia")
+	}
+	return strings.TrimSpace(out.Text), nil
 }
