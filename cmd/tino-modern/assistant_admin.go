@@ -46,7 +46,7 @@ type BitzConfigDTO struct {
 	ApprovedText  string
 }
 type CatalogDTO struct {
-	Category, Title, ProductID, Owner, Description, Currency, Price string
+	Account, Category, Title, ProductID, Owner, Description, Currency, Price string
 	HasImage                                                        bool
 }
 type BackupDTO struct {
@@ -268,11 +268,7 @@ func (a *App) ListCatalog() ([]CatalogDTO, error) {
 		return nil, err
 	}
 	defer done()
-	account, err := a.accountJID()
-	if err != nil {
-		return nil, err
-	}
-	items, err := r.catalog.List(a.ctx, account)
+	items, err := r.catalog.ListAll(a.ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -283,12 +279,12 @@ func (a *App) ListCatalog() ([]CatalogDTO, error) {
 		if p.PriceAmount1000 != nil {
 			price = fmt.Sprintf("%.2f", float64(p.GetPriceAmount1000())/1000)
 		}
-		out = append(out, CatalogDTO{Category: x.CategoryID, Title: p.GetTitle(), ProductID: p.GetProductID(), Owner: x.OwnerJID, Description: p.GetDescription(), Currency: p.GetCurrencyCode(), Price: price, HasImage: len(x.Image) > 0})
+		out = append(out, CatalogDTO{Account: x.AccountJID, Category: x.CategoryID, Title: p.GetTitle(), ProductID: p.GetProductID(), Owner: x.OwnerJID, Description: p.GetDescription(), Currency: p.GetCurrencyCode(), Price: price, HasImage: len(x.Image) > 0})
 	}
 	return out, nil
 }
 
-func (a *App) DeleteCatalogItem(category string) error {
+func (a *App) DeleteCatalogItem(account, category string) error {
 	if err := a.requireCapability("commercial"); err != nil {
 		return err
 	}
@@ -297,10 +293,6 @@ func (a *App) DeleteCatalogItem(category string) error {
 		return err
 	}
 	defer done()
-	account, err := a.accountJID()
-	if err != nil {
-		return err
-	}
 	if err = r.catalog.Delete(a.ctx, account, category); errors.Is(err, sql.ErrNoRows) {
 		return errors.New("produto não encontrado")
 	}

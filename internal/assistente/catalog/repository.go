@@ -132,3 +132,27 @@ func copyOptional[T any](p *T) *T {
 	v := *p
 	return &v
 }
+
+// ListAll returns entries from every connected account, for the desktop
+// catalog tab (products are configured per WhatsApp account).
+func (r *Repository) ListAll(ctx context.Context) ([]Entry, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT account,owner,category,payload,image FROM catalog_entries ORDER BY account,category`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	entries := []Entry{}
+	for rows.Next() {
+		var e Entry
+		var data []byte
+		if err = rows.Scan(&e.AccountJID, &e.OwnerJID, &e.CategoryID, &data, &e.Image); err != nil {
+			return nil, err
+		}
+		e.Payload = &waE2E.ProductMessage{}
+		if err = proto.Unmarshal(data, e.Payload); err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	return entries, rows.Err()
+}

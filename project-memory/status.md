@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 124 - Aba Catálogo lista todas as contas v0.30.3
+
+- ListCatalog consultava só a conta Operação; produto configurado na Comercial não aparecia. ListAll + conta no card + remoção por conta/categoria.
+
 ## Etapa 123 - Confirmar proprietário do catálogo v0.30.2
 
 - "confirmar proprietario" era capturado pelo comando de confirmação de pagamento (prefixo confirmar) e morria em sql no rows. Excluído do paymentConfirmationCommand.
