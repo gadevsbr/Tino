@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.30.3
+    VERSION: 0.31.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Aba Catálogo agora mostra os produtos de todas as contas conectadas, não só da Operação.
+          Ordem do orçamento: produtos do catálogo, mensagens finais 1 e 2, escolha da categoria, mensagem 3 de pagamento e mensagem 4 após aprovação do validador.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
