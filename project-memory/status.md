@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 125 - Ordem das mensagens do orçamento v0.31.0
+
+- Orçamento -> produtos do catálogo -> Mensagem final 1 e 2 -> escolha da categoria -> Mensagem 3 (pagamento/dados) -> comprovante pro validador -> Mensagem 4 na aprovação. Final1/2 saíram de Messages pra AfterCatalog nos dois caminhos; seleção sem plano também manda Mensagem 3 em vez de handoff.
+
 ## Etapa 124 - Aba Catálogo lista todas as contas v0.30.3
 
 - ListCatalog consultava só a conta Operação; produto configurado na Comercial não aparecia. ListAll + conta no card + remoção por conta/categoria.

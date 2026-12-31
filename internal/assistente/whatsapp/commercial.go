@@ -629,6 +629,15 @@ func (s *Service) handleGuestAs(ctx context.Context, account, stateContact, disp
 			s.replyText(ctx, chat, "Não consegui enviar todos os produtos do catálogo. O orçamento acima continua disponível; a equipe pode ajudar com as fotos.")
 		}
 	}
+	for _, body := range result.AfterCatalog {
+		if strings.TrimSpace(body) == "" {
+			continue
+		}
+		if _, err := s.sendMessage(ctx, chat, &waE2E.Message{Conversation: proto.String(body)}); err != nil {
+			slog.Error("commercial after-catalog reply failed")
+			return
+		}
+	}
 	if strings.TrimSpace(result.SelectionPrompt) != "" {
 		if _, err := s.sendMessage(ctx, chat, &waE2E.Message{Conversation: proto.String(result.SelectionPrompt)}); err != nil {
 			slog.Error("commercial category prompt failed")

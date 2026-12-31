@@ -52,6 +52,7 @@ type Reply struct {
 	HandoffSummary   string
 	GroupRequest     string
 	SelectionPrompt  string
+	AfterCatalog     []string
 	AfterSelection   string
 	Categories       []omnibees.Category
 	SelectedCategory *omnibees.Category
@@ -713,6 +714,13 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 			st.QuotedAt = in.Now
 			r.SelectionPrompt = categorySelectionPrompt(q.Categories)
 		}
+		if len(q.Categories) > 0 {
+			for _, msg := range []string{config.FinalMessage1, config.FinalMessage2} {
+				if strings.TrimSpace(msg) != "" {
+					r.AfterCatalog = append(r.AfterCatalog, msg)
+				}
+			}
+		}
 	} else if text == "cancelar" || text == "menu" {
 		if st.QuoteActive {
 			if _, e := s.runQuote(ctx, in.Account, in.Contact, "cancelar"); e != nil {
@@ -742,11 +750,10 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		if len(q.Categories) > 0 {
 			st.QuotedAt = in.Now
 			st.AwaitingProof = false
-			if strings.TrimSpace(config.FinalMessage1) != "" {
-				r.Messages = append(r.Messages, config.FinalMessage1)
-			}
-			if strings.TrimSpace(config.FinalMessage2) != "" {
-				r.Messages = append(r.Messages, config.FinalMessage2)
+			for _, msg := range []string{config.FinalMessage1, config.FinalMessage2} {
+				if strings.TrimSpace(msg) != "" {
+					r.AfterCatalog = append(r.AfterCatalog, msg)
+				}
 			}
 			if q.Plan != nil && len(q.Plan.Rooms) > 0 {
 				r.Text = roomCategorySelectionPrompt(1, len(q.Plan.Rooms), q.Plan.Rooms[0].Categories)
@@ -801,9 +808,9 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 					selected := c
 					r.SelectedCategory = &selected
 					st.SelectedCategory = &selected
-					r.Handoff = true
-					st.Paused = true
-					r.Text = "Você escolheu *" + c.Name + "*, disponível para o período consultado. Vou encaminhar a conversa para um *atendente* concluir sua reserva."
+					st.AwaitingProof = true
+					r.Text = "Categoria escolhida."
+					r.AfterSelection = config.FinalMessage3
 					break
 				}
 			}

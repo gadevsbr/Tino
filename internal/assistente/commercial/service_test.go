@@ -140,7 +140,7 @@ func TestBudgetSequenceWaitsForSelectionBeforePaymentInstruction(t *testing.T) {
 		t.Fatal(r)
 	}
 	r = handle(t, s, "3", "fim", now.Add(2*time.Minute))
-	if calls != 2 || len(r.Messages) != 2 || r.Messages[0] != "mensagem um" || r.Messages[1] != "mensagem dois" || len(r.Categories) != 1 {
+	if calls != 2 || len(r.AfterCatalog) != 2 || r.AfterCatalog[0] != "mensagem um" || r.AfterCatalog[1] != "mensagem dois" || len(r.Categories) != 1 {
 		t.Fatal(r)
 	}
 	if !strings.Contains(r.Text, "1 — Interna — R$ 2.504,20") || !strings.Contains(r.Text, "*atendente*") || r.SelectionPrompt != "" {
@@ -348,8 +348,8 @@ func TestMultiRoomCategoriesAreSelectedPerRoomBeforePreReservation(t *testing.T)
 	handle(t, s, "m1", "oi", now)
 	handle(t, s, "m2", "1", now.Add(time.Minute))
 	r := handle(t, s, "m3", "fim", now.Add(2*time.Minute))
-	if len(r.Messages) != 2 || r.Messages[0] != "mensagem um" || r.Messages[1] != "mensagem dois" {
-		t.Fatal(r.Messages)
+	if len(r.AfterCatalog) != 2 || r.AfterCatalog[0] != "mensagem um" || r.AfterCatalog[1] != "mensagem dois" {
+		t.Fatal(r.AfterCatalog)
 	}
 	if !strings.Contains(r.Text, "Quarto 1 de 2") || !strings.Contains(r.Text, "Quarto Triplo") {
 		t.Fatal(r)
