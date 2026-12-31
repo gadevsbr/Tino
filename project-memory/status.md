@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 126 - Config comercial vale pras duas contas v0.31.1
+
+- Desktop salvava config na conta Operacao; atendimento (teste e comercial) lia a Comercial e pegava mensagens vazias. Configuration cai pra config salva existente.
+
 ## Etapa 125 - Ordem das mensagens do orçamento v0.31.0
 
 - Orçamento -> produtos do catálogo -> Mensagem final 1 e 2 -> escolha da categoria -> Mensagem 3 (pagamento/dados) -> comprovante pro validador -> Mensagem 4 na aprovação. Final1/2 saíram de Messages pra AfterCatalog nos dois caminhos; seleção sem plano também manda Mensagem 3 em vez de handoff.

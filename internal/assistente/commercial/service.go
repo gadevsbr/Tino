@@ -288,7 +288,13 @@ func (s *Service) Configuration(ctx context.Context, account string) (Config, er
 	var raw string
 	err := s.db.QueryRowContext(ctx, `SELECT config FROM commercial_config WHERE account=?`, account).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Config{Mode: Disabled, GroupPhone: defaultGroupPhone}, nil
+		// The desktop saves under the connected (Operacao) account while
+		// guests are served by the Comercial account: fall back to the
+		// single saved configuration instead of empty defaults.
+		err = s.db.QueryRowContext(ctx, `SELECT config FROM commercial_config ORDER BY account LIMIT 1`).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Config{Mode: Disabled, GroupPhone: defaultGroupPhone}, nil
+		}
 	}
 	if err != nil {
 		return Config{}, err
