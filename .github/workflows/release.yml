@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.0
+    VERSION: 0.32.1
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Central de Aprendizado no menu lateral. Selecione conversas autorizadas da conta Comercial e analise até 90 dias de mensagens locais. Revise, edite e aprove respostas antes do uso. Observação e uso automático começam desligados.
+          Fluxo comercial expresso. O Tino aproveita datas, adultos, quartos e idades enviados juntos. Pergunta se há crianças e aceita quantidade e idades na mesma resposta. O resumo continua editável antes da consulta. O aviso de espera só aparece em buscas que passam de três segundos.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@

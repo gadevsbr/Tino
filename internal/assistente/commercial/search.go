@@ -17,14 +17,11 @@ func StartSearch(ctx context.Context) (func(), error) {
 	if !ok {
 		return func() {}, nil
 	}
-	if err := send("Estou consultando as acomodações disponíveis para o período escolhido. Só um instante."); err != nil {
-		return nil, err
-	}
 	done := make(chan struct{})
-	timer := time.AfterFunc(15*time.Second, func() {
+	timer := time.AfterFunc(3*time.Second, func() {
 		defer close(done)
 		if ctx.Err() == nil {
-			_ = send("Ainda estou verificando as opções. Obrigado por aguardar!")
+			_ = send("Estou consultando os valores e a disponibilidade. Só um instante.")
 		}
 	})
 	return func() {

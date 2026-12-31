@@ -47,7 +47,7 @@ func TestReviewEditsBeforeSearch(t *testing.T) {
 		t.Fatal("consultou sem consentimento")
 	}
 	r := send("sim")
-	if len(calls) != 2 || calls[0].CheckOut.Day() != 14 || calls[0].Adults != 2 || fmt.Sprint(calls[0].Ages) != "[6]" || calls[1].Adults != 3 || r.Active || notices != 1 {
+	if len(calls) != 2 || calls[0].CheckOut.Day() != 14 || calls[0].Adults != 2 || fmt.Sprint(calls[0].Ages) != "[6]" || calls[1].Adults != 3 || r.Active || notices != 0 {
 		t.Fatal(calls, r, notices)
 	}
 	send("sim")

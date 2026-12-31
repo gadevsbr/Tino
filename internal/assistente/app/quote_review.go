@@ -328,8 +328,6 @@ func (a *App) editReview(ctx context.Context, s conversation.Session, p publicQu
 	return done()
 }
 
-var combinedRoom = regexp.MustCompile(`^(\d+)\s*adultos?\s*(?:e|,)?\s*(\d+)\s*crian[çc]as?(?:\s*(?:de|com|:)\s*([\d,; ]+)\s*(?:anos?)?)?[.!]?$`)
-
 func countLabel(n int, unit string) string {
 	if n != 1 {
 		unit += "s"

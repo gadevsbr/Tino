@@ -648,7 +648,7 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	}
 	editing := !idle && !st.Paused && !st.AwaitingProof && st.Plan != nil && WantsCorrection(guestMessage)
 	assist := s.trackedAssistant(in.Account, in.Contact)
-	dateRequest := (idle || st.AwaitingChoice) && !st.QuoteActive && len(oneShotDateRE.FindAllString(guestMessage, -1)) == 2 && !strings.Contains(text, "atendente")
+	dateRequest := (idle || st.AwaitingChoice) && !st.QuoteActive && directQuote(guestMessage)
 	if !dateRequest && !editing && !idle && !st.Paused && !in.Audio && assist != nil {
 		if st.AwaitingChoice {
 			if text != "1" && text != "2" && text != "sair" && text != "cancelar" {
@@ -820,7 +820,15 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		// that was not stated, so the guest is not asked to repeat information.
 		if explicitBudget && !strings.EqualFold(strings.TrimSpace(guestMessage), "orçamento") && !strings.EqualFold(strings.TrimSpace(guestMessage), "orcamento") {
 			var fed bool
-			q, fed, e = s.prefillOneShot(ctx, in.Account, in.Contact, guestMessage, q)
+			if q.DatePrompt {
+				dates, _ := StayInput(guestMessage)
+				if len(dates) > 0 || oneShotAdultsRE.MatchString(guestMessage) || strings.Contains(strings.ToLower(guestMessage), "casal") {
+					q, e = s.runQuote(ctx, in.Account, in.Contact, guestMessage)
+					fed = true
+				}
+			} else {
+				q, fed, e = s.prefillOneShot(ctx, in.Account, in.Contact, guestMessage, q)
+			}
 			if e == nil && q.Active && !fed {
 				q, e = s.prefillQuote(ctx, in.Account, in.Contact, guestMessage, assist, q)
 			}

@@ -605,7 +605,7 @@ func (s *Service) handleGuestAs(ctx context.Context, account, stateContact, disp
 			return
 		}
 	}
-	if !s.waitGuestReply(ctx, chat) {
+	if ctx.Err() != nil || (len(result.Categories) == 0 && !s.waitGuestReply(ctx, chat)) {
 		return
 	}
 	if result.Text != "" {

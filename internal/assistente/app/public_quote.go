@@ -20,6 +20,7 @@ type publicRoom struct {
 	Ages   []int `json:"ages"`
 }
 type publicQuotePayload struct {
+	PendingGuests                                   string
 	Edit                                            string
 	EditRoom, EditChildren                          int
 	Rooms, CurrentRoom, CurrentAdults, ExpectedAges int
@@ -77,7 +78,7 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		if e = a.sessions.Save(ctx, session); e != nil {
 			return commercial.QuoteReply{}, e
 		}
-		return commercial.QuoteReply{DatePrompt: session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS", Text: prompt, Active: true}, nil
+		return commercial.QuoteReply{Exact: true, DatePrompt: session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS", Text: prompt, Active: true}, nil
 	}
 	if session.Type == reviewStep {
 		return a.editReview(ctx, session, p, text, fetch)
@@ -92,49 +93,153 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		}
 		return a.editReview(ctx, session, p, text, fetch)
 	}
-	if session.Type == "PUBLIC_QUOTE_ROOM_AGES" && p.ExpectedAges-len(p.CurrentAges) > 1 {
-		if ages, ok := parseAges(text, p.ExpectedAges-len(p.CurrentAges)); ok {
+	if session.Type == "PUBLIC_QUOTE_ROOM_AGES" {
+		remaining := p.ExpectedAges - len(p.CurrentAges)
+		if ages := naturalAges(text, remaining); len(ages) > 0 {
 			p.CurrentAges = append(p.CurrentAges, ages...)
 			return a.advancePublicRoom(ctx, session, p)
 		}
 	}
-	if session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" {
-		dates := reviewDate.FindAllString(text, -1)
-		if len(dates) > 2 {
-			return commercial.QuoteReply{Active: true, Exact: true, Text: "Recebi mais de duas datas. Envie só a *chegada* e a *saída*, nessa ordem."}, nil
-		}
-		if len(dates) == 2 {
-			in, ok := correctedDate(dates[0], commercial.HotelToday())
-			out, ok2 := correctedDate(dates[1], in.Format("02/01/2006"))
-			if !ok || !ok2 || !publicCheckInAllowed(in, time.Now()) || !out.After(in) {
-				return commercial.QuoteReply{Active: true, Exact: true, Text: "Confira as datas. A *chegada* não pode estar no passado. A *saída* precisa ser depois da chegada. Pode enviar as duas de novo?"}, nil
-			}
-			p.CheckIn = in.Format("02/01/2006")
-			p.CheckOut = out.Format("02/01/2006")
-			session.Type = "PUBLIC_QUOTE_ROOMS"
-			return save(stayDates(in, out))
+	if session.Type == "PUBLIC_QUOTE_GROUP_AGES" {
+		if ages := naturalAges(text, p.TotalChildren); len(ages) > 0 {
+			p.GroupAges = ages
+			return a.review(ctx, session, p, "")
 		}
 	}
-	if session.Type == "PUBLIC_QUOTE_ROOM_ADULTS" {
-		if m := combinedRoom.FindStringSubmatch(normalized); m != nil {
-			adults, _ := strconv.Atoi(m[1])
-			children, _ := strconv.Atoi(m[2])
-			if adults < 1 || adults > 5 || children > 5-adults {
-				return commercial.QuoteReply{Active: true, Exact: true, Text: "Cada quarto aceita até 5 pessoas e precisa ter pelo menos 1 adulto. Quantos adultos e crianças ficarão neste quarto?"}, nil
+	fromDates := false
+	if session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" {
+		dates, rest := commercial.StayInput(text)
+		w := words(rest)
+		if adultsRE.MatchString(w) || coupleRE.MatchString(w) || roomsRE.MatchString(w) || kidsRE.MatchString(w) || peopleRE.MatchString(w) {
+			p.PendingGuests = strings.TrimSpace(p.PendingGuests + " " + w)
+			if len(dates) == 0 {
+				return save("Qual o dia da sua *chegada* e da sua *saída*?")
 			}
-			p.CurrentAdults = adults
-			p.ExpectedAges = children
-			p.CurrentAges = nil
-			if children == 0 {
-				return a.advancePublicRoom(ctx, session, p)
+		}
+		if len(dates) > 2 {
+			return save("Recebi mais de duas datas. Envie só a *chegada* e a *saída*, nessa ordem.")
+		}
+		if len(dates) > 0 {
+			in, ok := parseQuoteDate(p.CheckIn)
+			if len(dates) == 2 || session.Type == "PUBLIC_QUOTE_CHECKIN" {
+				in, ok = stayDate(dates[0], commercial.HotelToday(), true)
+				if !ok || !publicCheckInAllowed(in, time.Now()) {
+					return save("Confira a *chegada*. Informe uma data válida a partir de hoje.")
+				}
+				p.CheckIn = in.Format("02/01/2006")
+				if len(dates) == 1 {
+					session.Type = "PUBLIC_QUOTE_CHECKOUT"
+					return save(fmt.Sprintf("Sua *chegada* é dia *%s*. Qual é a data da *saída*, o dia em que você vai embora?", p.CheckIn))
+				}
 			}
-			ages, ok := parseAges(strings.TrimSpace(m[3]), children)
-			if ok {
+			out, valid := stayDate(dates[len(dates)-1], p.CheckIn, false)
+			if !ok || !valid || !out.After(in) {
+				session.Type = "PUBLIC_QUOTE_CHECKOUT"
+				return save(fmt.Sprintf("Você chega em *%s*. A *saída* precisa ser depois da chegada. Se ficar uma noite, a saída será em *%s*. Que dia você vai embora?", p.CheckIn, in.AddDate(0, 0, 1).Format("02/01/2006")))
+			}
+			p.CheckOut = out.Format("02/01/2006")
+			session.Type = "PUBLIC_QUOTE_ROOMS"
+			text, p.PendingGuests = p.PendingGuests, ""
+			fromDates = true
+			if text == "" {
+				return save(stayDates(in, out))
+			}
+		}
+	}
+	w := words(text)
+	if session.Type == "PUBLIC_QUOTE_ROOMS" || session.Type == "PUBLIC_QUOTE_ROOM_ADULTS" || session.Type == "PUBLIC_QUOTE_GROUP_ADULTS" {
+		rooms := quantity(roomsRE, w)
+		adults := quantity(adultsRE, w)
+		if adults < 0 && (coupleRE.MatchString(w) || w == "so nos 2") {
+			adults = 2
+		}
+		if negativeNumber.MatchString(text) || len(adultsRE.FindAllString(w, -1)) > 1 || len(roomsRE.FindAllString(w, -1)) > 1 {
+			return save("Confira as quantidades de adultos e quartos.")
+		}
+		if adults < 0 && peopleRE.MatchString(w) && rooms < 1 {
+			if session.Type == "PUBLIC_QUOTE_ROOMS" {
+				p.Rooms = 1
+				session.Type = "PUBLIC_QUOTE_ROOM_ADULTS"
+			}
+			return save("Quantos são *adultos*? Se houver *crianças*, inclua as idades.")
+		}
+		if session.Type == "PUBLIC_QUOTE_ROOMS" {
+			if rooms == 0 || rooms > 50 {
+				return save("Informe a quantidade de quartos, de 1 a 50.")
+			}
+			if rooms > 0 || adults >= 0 {
+				p.Rooms = max(1, rooms)
+				session.Type = "PUBLIC_QUOTE_ROOM_ADULTS"
+				if rooms > 6 {
+					session.Type = "PUBLIC_QUOTE_GROUP_ADULTS"
+					if adults < 0 {
+						return save("Quantos *adultos* no grupo?")
+					}
+				} else if rooms > 1 || adults < 0 {
+					return save(roomPrompt(1, p.Rooms, adultQuestion))
+				}
+			} else if fromDates {
+				return save("Quantos *adultos* e *quartos*? Ex.: 2 adultos, 1 quarto.")
+			}
+		}
+		if adults >= 0 {
+			if session.Type == "PUBLIC_QUOTE_GROUP_ADULTS" {
+				if adults < 1 || adults > 300 {
+					return save("Informe de 1 a 300 adultos.")
+				}
+				p.TotalAdults = adults
+				session.Type = "PUBLIC_QUOTE_GROUP_CHILDREN"
+			} else {
+				if adults < 1 || adults > 5 {
+					return save("Cada quarto aceita até 5 pessoas. Quantos adultos ficarão neste quarto?")
+				}
+				p.CurrentAdults = adults
+				session.Type = "PUBLIC_QUOTE_ROOM_CHILDREN"
+			}
+		}
+	}
+	if session.Type == "PUBLIC_QUOTE_ROOM_CHILDREN" || session.Type == "PUBLIC_QUOTE_GROUP_CHILDREN" {
+		group := session.Type == "PUBLIC_QUOTE_GROUP_CHILDREN"
+		together := adultsRE.MatchString(w) || coupleRE.MatchString(w)
+		if negativeNumber.MatchString(text) {
+			return save(childDetailsPrompt)
+		}
+		if strings.Contains(w, "so nos 2") && ((!group && p.CurrentAdults != 2) || (group && p.TotalAdults != 2)) {
+			return save("Você informou outra quantidade de adultos. Quantas crianças vão se hospedar? Você poderá corrigir os adultos no resumo.")
+		}
+		n, ages := childInput(w, !together)
+		if n >= 0 {
+			if group {
+				if n > 100 {
+					return save("Informe até 100 crianças no grupo.")
+				}
+				p.TotalChildren = n
+				p.GroupAges = ages
+				if n == len(ages) {
+					return a.review(ctx, session, p, "")
+				}
+				session.Type = "PUBLIC_QUOTE_GROUP_AGES"
+			} else {
+				if n > 5-p.CurrentAdults {
+					return save(fmt.Sprintf("Cada quarto aceita até 5 pessoas. Com %d adultos, cabem até %d crianças. Quantas crianças ficarão neste quarto?", p.CurrentAdults, 5-p.CurrentAdults))
+				}
+				p.ExpectedAges = n
 				p.CurrentAges = ages
-				return a.advancePublicRoom(ctx, session, p)
+				if n == len(ages) {
+					return a.advancePublicRoom(ctx, session, p)
+				}
+				session.Type = "PUBLIC_QUOTE_ROOM_AGES"
 			}
-			session.Type = "PUBLIC_QUOTE_ROOM_AGES"
-			return save(roomPrompt(p.CurrentRoom, p.Rooms, "Informe as idades das crianças, de 0 a 17 anos, separadas por vírgula."))
+			if n == 1 {
+				return save("Qual a *idade* da criança?")
+			}
+			return save(fmt.Sprintf("Quais as *idades* das %d crianças? Envie juntas, separadas por vírgula.", n))
+		}
+		if together {
+			return save(childQuestion)
+		}
+		if w == "sim" || w == "s" || w == "tem" || w == "tenho" {
+			return save(childDetailsPrompt)
 		}
 	}
 	if question := commercial.OccupancyClarification(session.Type, text); question != "" {
@@ -189,7 +294,7 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 			return save("Quantos adultos participarão do grupo no total?")
 		}
 		session.Type = "PUBLIC_QUOTE_ROOM_ADULTS"
-		return save(roomPrompt(p.CurrentRoom, p.Rooms, "Quantos adultos ficarão neste quarto? Se preferir, envie tudo junto, por exemplo “2 adultos e 1 criança de 5 anos”."))
+		return save(roomPrompt(p.CurrentRoom, p.Rooms, adultQuestion))
 	case "PUBLIC_QUOTE_GROUP_ADULTS":
 		n, e := strconv.Atoi(strings.TrimSpace(text))
 		if e != nil || n < 1 || n > 300 {
@@ -197,7 +302,7 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		}
 		p.TotalAdults = n
 		session.Type = "PUBLIC_QUOTE_GROUP_CHILDREN"
-		return save("Quantas crianças participarão do grupo no total?")
+		return save(childQuestion)
 	case "PUBLIC_QUOTE_GROUP_CHILDREN":
 		n, e := strconv.Atoi(strings.TrimSpace(text))
 		if e != nil || n < 0 || n > 100 {
@@ -223,7 +328,7 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		}
 		p.CurrentAdults = n
 		session.Type = "PUBLIC_QUOTE_ROOM_CHILDREN"
-		return save(roomPrompt(p.CurrentRoom, p.Rooms, fmt.Sprintf("Quantas crianças ficarão neste quarto? Envie de 0 a %d.", 5-n)))
+		return save(roomPrompt(p.CurrentRoom, p.Rooms, childQuestion))
 	case "PUBLIC_QUOTE_ROOM_CHILDREN":
 		n, e := strconv.Atoi(strings.TrimSpace(text))
 		if e != nil || n < 0 || n+p.CurrentAdults > 5 {
@@ -264,7 +369,7 @@ func (a *App) nextRoom(ctx context.Context, session conversation.Session, p publ
 		if err := a.sessions.Save(ctx, session); err != nil {
 			return commercial.QuoteReply{}, err
 		}
-		return commercial.QuoteReply{Text: roomPrompt(p.CurrentRoom, p.Rooms, "Quantos adultos ficarão neste quarto? Se preferir, envie tudo junto, por exemplo “2 adultos e 1 criança de 5 anos”."), Active: true}, nil
+		return commercial.QuoteReply{Text: roomPrompt(p.CurrentRoom, p.Rooms, adultQuestion), Active: true}, nil
 	}
 	return a.review(ctx, session, p, "")
 }
@@ -389,5 +494,5 @@ func publicCheckInAllowed(date, now time.Time) bool {
 }
 
 func stayDates(in, out time.Time) string {
-	return fmt.Sprintf("*Chegada:* %s\n*Saída:* %s\n*%s*\n\nDe quantos *quartos* você precisa?", in.Format("02/01/2006"), out.Format("02/01/2006"), countLabel(int(out.Sub(in).Hours()/24), "diária"))
+	return fmt.Sprintf("*Chegada:* %s\n*Saída:* %s\n*%s*\n\nQuantos *adultos* e *quartos*? Ex.: 2 adultos, 1 quarto.", in.Format("02/01/2006"), out.Format("02/01/2006"), countLabel(int(out.Sub(in).Hours()/24), "diária"))
 }
