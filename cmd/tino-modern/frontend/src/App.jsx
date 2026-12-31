@@ -115,7 +115,7 @@ function Conversations({ status, qr: qrEvent, busy, connect, reset, refreshStatu
   return <ChatWorkspace notify={notify} accounts={accounts}/>
 }
 
-function ChatWorkspace({ notify, accounts }) {
+export function ChatWorkspace({ notify, accounts }) {
   const comercialReady = accounts?.find(a=>a.id==='comercial')?.authenticated
   const [accountId,setAccountId]=useState(null)
   const [homeAccount,setHomeAccount]=useState('')
@@ -178,10 +178,7 @@ function ChatWorkspace({ notify, accounts }) {
       </div>}<span className={`wa-live ${live?'online':''}`}><i/>{live?'Ao vivo':'Reconectando'}</span><button className="wa-icon" title="Buscar nesta conversa"><Search/></button><button className="wa-icon" title="Mais opções"><MoreHorizontal/></button></header>
       <div className="wa-message-scroll" ref={scrollRef} onScroll={e=>{const el=e.currentTarget;stickRef.current=el.scrollHeight-el.scrollTop-el.clientHeight<90}}>{messages.length>0&&<div className="wa-day"><span>{messageDay(messages[0].Timestamp)}</span></div>}{messages.map((m,i)=><React.Fragment key={m.ID}>{i>0&&dayKey(messages[i-1].Timestamp)!==dayKey(m.Timestamp)&&<div className="wa-day"><span>{messageDay(m.Timestamp)}</span></div>}<div className={`wa-bubble ${m.FromMe?'mine':'theirs'}`}><MessageMedia message={m}/>{m.Text&&<p>{m.Text}</p>}<span className="wa-meta"><time>{messageTime(m.Timestamp)}</time>{m.FromMe&&<CheckCheck/>}</span></div></React.Fragment>)}{typing&&<div className="wa-typing"><i/><i/><i/></div>}</div>
       <footer className="wa-composer"><button title="Sugerir resposta com IA - revise antes de enviar" aria-label="Sugerir resposta com IA" onClick={suggest} disabled={suggesting||sending||selected.JID.endsWith('@g.us')}>{suggesting?<LoaderCircle className="spin"/>:<Sparkles/>}</button><button title="Emoji"><Smile/></button><button title="Anexar imagem ou arquivo" aria-label="Anexar imagem ou arquivo" onClick={attach} disabled={sending}><Paperclip/></button><textarea rows="1" value={text} onChange={e=>setText(e.target.value)} onKeyDown={onKeyDown} placeholder="Digite uma mensagem"/><button className={text.trim()?'send':'mic'} title={text.trim()?'Enviar':'Mensagem de voz'} onClick={text.trim()?send:undefined} disabled={sending}>{sending?<LoaderCircle className="spin"/>:text.trim()?<Send/>:<Mic/>}</button></footer>
-    </>:<div className="wa-chat-empty"><div className="wa-empty-orbit"><MessageCircle/></div><h2>Tino Conversas</h2><p>Envie e receba mensagens sem precisar atualizar a tela.</p>{selected.Ownership&&<div className="owner-actions">
-        <button disabled={sending||selected.Ownership==='Atendimento humano'} onClick={()=>changeOwner(true)}>Assumir atendimento</button>
-        <button disabled={sending||!['Atendimento humano','Aguardando recepção','Protegido por histórico'].includes(selected.Ownership)} onClick={()=>changeOwner(false)}>Liberar para IA</button>
-      </div>}<span className={`wa-live ${live?'online':''}`}><i/>{live?'Sincronização em tempo real ativa':'Reconectando eventos'}</span></div>}</section>
+    </>:<div className="wa-chat-empty"><div className="wa-empty-orbit"><MessageCircle/></div><h2>Tino Conversas</h2><p>Envie e receba mensagens sem precisar atualizar a tela.</p><span className={`wa-live ${live?'online':''}`}><i/>{live?'Sincronização em tempo real ativa':'Reconectando eventos'}</span></div>}</section>
   </div>
 }
 

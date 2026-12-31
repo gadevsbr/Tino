@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.31.4
+    VERSION: 0.31.5
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Ao ativar o comercial, o Tino protege conversas do dia, mensagens pendentes e envios das últimas 24 horas. A IA aguarda a sincronização e pausa quando a recepção responde. Em Conversas, use Assumir atendimento ou Liberar para IA.
+          Correção urgente da tela branca em Conversas ao abrir o Tino sem um contato selecionado. Mantém a proteção de atendimento e os controles da recepção.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
