@@ -186,3 +186,54 @@ func TestGroupReviewCorrectionNoEarlyForward(t *testing.T) {
 		}
 	}
 }
+
+func TestWhatsAppDatePair(t *testing.T) {
+	ctx := context.Background()
+	a, _ := testApp(t)
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "dates.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc, err := commercial.New(ctx, db, a.PublicQuote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.Configure(ctx, "hotel", commercial.Config{Mode: commercial.Public}); err != nil {
+		t.Fatal(err)
+	}
+	svc.SetAssistant(func(context.Context, commercial.DialogueRequest) (commercial.DialogueAnswer, error) {
+		return commercial.DialogueAnswer{Text: "Qual a data de check-out?", Value: "31/12/2099", Understood: true}, nil
+	})
+	pair := "31/12/2026/ 03/01/2027"
+	dates := reviewDate.FindAllString(pair, -1)
+	if len(dates) != 2 {
+		t.Fatal(dates)
+	}
+	in, _ := parseQuoteDate(dates[0])
+	out, _ := parseQuoteDate(dates[1])
+	if !strings.Contains(stayDates(in, out), "*3 diárias*") {
+		t.Fatal(dates)
+	}
+	// Keep the live validation of past dates when running this test after 2026.
+	if !publicCheckInAllowed(in, time.Now()) {
+		pair = "31/12/2099/ 03/01/2100"
+	}
+	for i, steps := range [][]string{{pair}, {"orçamento", pair}, {"orçamento", "31/12/2099", "31/12/2099", pair}, {"oi", pair}} {
+		for j, body := range steps {
+			r, e := svc.Handle(ctx, commercial.Input{Account: "hotel", Contact: fmt.Sprint(i), MessageID: fmt.Sprintf("%d-%d", i, j), Text: body, Now: time.Now()})
+			if e != nil {
+				t.Fatal(e)
+			}
+			if body == "orçamento" && (!strings.Contains(r.Text, "*chegada*") || !strings.Contains(r.Text, "*saída*")) {
+				t.Fatal(r.Text)
+			}
+			if body == "31/12/2099" && (!strings.Contains(r.Text, "*saída*") || strings.Contains(r.Text, "check-out")) {
+				t.Fatal(r.Text)
+			}
+			if body == pair && (!strings.Contains(r.Text, "*3 diárias*") || !strings.Contains(r.Text, "*quartos*") || !strings.Contains(r.Text, "*Saída:* 03/01/")) {
+				t.Fatalf("%d %s", i, r.Text)
+			}
+		}
+	}
+}

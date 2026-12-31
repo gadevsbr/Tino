@@ -46,7 +46,7 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 	if normalized == "orçamento" || normalized == "orcamento" {
 		payload, _ := json.Marshal(publicQuotePayload{CurrentRoom: 1})
 		err := a.sessions.Save(ctx, conversation.Session{User: key, Type: "PUBLIC_QUOTE_CHECKIN", Status: conversation.Active, Payload: string(payload)})
-		return commercial.QuoteReply{Text: "Quais são as datas de entrada e saída? Pode enviar as duas em DD/MM/AAAA ou começar pela entrada.", Active: true}, err
+		return commercial.QuoteReply{DatePrompt: true, Text: "Qual o dia da sua *chegada* ao hotel e da sua *saída*?\nPode mandar as duas datas juntas.", Active: true}, err
 	}
 	session, active, err := a.sessions.Active(ctx, key)
 	if err != nil {
@@ -77,7 +77,7 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		if e = a.sessions.Save(ctx, session); e != nil {
 			return commercial.QuoteReply{}, e
 		}
-		return commercial.QuoteReply{Text: prompt, Active: true}, nil
+		return commercial.QuoteReply{DatePrompt: session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS", Text: prompt, Active: true}, nil
 	}
 	if session.Type == reviewStep {
 		return a.editReview(ctx, session, p, text, fetch)
@@ -98,18 +98,21 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 			return a.advancePublicRoom(ctx, session, p)
 		}
 	}
-	if session.Type == "PUBLIC_QUOTE_CHECKIN" {
+	if session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" {
 		dates := reviewDate.FindAllString(text, -1)
+		if len(dates) > 2 {
+			return commercial.QuoteReply{Active: true, Exact: true, Text: "Recebi mais de duas datas. Envie só a *chegada* e a *saída*, nessa ordem."}, nil
+		}
 		if len(dates) == 2 {
 			in, ok := correctedDate(dates[0], commercial.HotelToday())
 			out, ok2 := correctedDate(dates[1], in.Format("02/01/2006"))
 			if !ok || !ok2 || !publicCheckInAllowed(in, time.Now()) || !out.After(in) {
-				return commercial.QuoteReply{Active: true, Exact: true, Text: "Confira as datas. A saída deve ser posterior à entrada. Envie as duas em DD/MM/AAAA."}, nil
+				return commercial.QuoteReply{Active: true, Exact: true, Text: "Confira as datas. A *chegada* não pode estar no passado. A *saída* precisa ser depois da chegada. Pode enviar as duas de novo?"}, nil
 			}
 			p.CheckIn = in.Format("02/01/2006")
 			p.CheckOut = out.Format("02/01/2006")
 			session.Type = "PUBLIC_QUOTE_ROOMS"
-			return save(fmt.Sprintf("Período de %s. Quantos quartos vocês precisam?", countLabel(int(out.Sub(in).Hours()/24), "diária")))
+			return save(stayDates(in, out))
 		}
 	}
 	if session.Type == "PUBLIC_QUOTE_ROOM_ADULTS" {
@@ -161,20 +164,20 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 	case "PUBLIC_QUOTE_CHECKIN":
 		date, ok := parseQuoteDate(text)
 		if !ok || !publicCheckInAllowed(date, time.Now()) {
-			return commercial.QuoteReply{Text: "A data de check-in deve ser válida e não pode estar no passado. Envie DD/MM/AAAA.", Active: true}, nil
+			return commercial.QuoteReply{Text: "Qual é a data da sua *chegada* ao hotel? Envie dia, mês e ano, a partir de hoje.", Active: true, Exact: true}, nil
 		}
 		p.CheckIn = date.Format("02/01/2006")
 		session.Type = "PUBLIC_QUOTE_CHECKOUT"
-		return save("Qual a data de check-out? Envie DD/MM/AAAA.")
+		return save(fmt.Sprintf("Sua *chegada* é dia *%s*.\nQual é a data da *saída*, o dia em que você vai embora?", p.CheckIn))
 	case "PUBLIC_QUOTE_CHECKOUT":
 		date, ok := parseQuoteDate(text)
 		checkIn, _ := parseQuoteDate(p.CheckIn)
 		if !ok || !date.After(checkIn) {
-			return commercial.QuoteReply{Text: "Check-out inválido. Informe uma data posterior ao check-in em DD/MM/AAAA.", Active: true}, nil
+			return commercial.QuoteReply{Text: fmt.Sprintf("Você chega em *%s*. A *saída* é o dia em que você vai embora.\nSe ficar uma noite, por exemplo, a saída será em *%s*. Que dia você vai embora?", p.CheckIn, checkIn.AddDate(0, 0, 1).Format("02/01/2006")), Active: true, Exact: true}, nil
 		}
 		p.CheckOut = date.Format("02/01/2006")
 		session.Type = "PUBLIC_QUOTE_ROOMS"
-		return save("Para quantos quartos você deseja fazer o orçamento?")
+		return save(stayDates(checkIn, date))
 	case "PUBLIC_QUOTE_ROOMS":
 		n, e := strconv.Atoi(strings.TrimSpace(text))
 		if e != nil || n < 1 || n > 50 {
@@ -383,4 +386,8 @@ func publicCheckInAllowed(date, now time.Time) bool {
 		location = time.FixedZone("America/Sao_Paulo", -3*60*60)
 	}
 	return date.Format("2006-01-02") >= now.In(location).Format("2006-01-02")
+}
+
+func stayDates(in, out time.Time) string {
+	return fmt.Sprintf("*Chegada:* %s\n*Saída:* %s\n*%s*\n\nDe quantos *quartos* você precisa?", in.Format("02/01/2006"), out.Format("02/01/2006"), countLabel(int(out.Sub(in).Hours()/24), "diária"))
 }

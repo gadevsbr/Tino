@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.31.6
+    VERSION: 0.31.7
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Confira datas, diárias e hóspedes por quarto antes da consulta. Envie “corrigir” para alterar os dados sem reiniciar. O Tino avisa durante a consulta e evita enviar propostas parciais. Mantém a proteção da recepção e a correção da tela branca.
+          Perguntas de chegada e saída em português e negrito. Aceita as duas datas juntas, inclusive com barra extra, e confirma o período antes de pedir os quartos.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@

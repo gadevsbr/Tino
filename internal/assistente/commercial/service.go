@@ -74,6 +74,7 @@ type PreReservation struct {
 	Rooms             []QuoteRoom
 }
 type QuoteReply struct {
+	DatePrompt   bool
 	Exact        bool
 	Handoff      bool
 	Text         string
@@ -635,7 +636,8 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	}
 	editing := !idle && !st.Paused && !st.AwaitingProof && st.Plan != nil && WantsCorrection(guestMessage)
 	assist := s.trackedAssistant(in.Account, in.Contact)
-	if !editing && !idle && !st.Paused && !in.Audio && assist != nil {
+	dateRequest := (idle || st.AwaitingChoice) && !st.QuoteActive && len(oneShotDateRE.FindAllString(guestMessage, -1)) == 2 && !strings.Contains(text, "atendente")
+	if !dateRequest && !editing && !idle && !st.Paused && !in.Audio && assist != nil {
 		if st.AwaitingChoice {
 			if text != "1" && text != "2" && text != "sair" && text != "cancelar" {
 				in.Text = NormalizeDialogue(ctx, assist, DialogueRequest{Step: "TRIAGE", Message: in.Text, Options: []string{"orçamento", "atendente"}})
@@ -667,7 +669,7 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	exact := false
 	r := Reply{Handled: true}
 	applyQuote := func(q QuoteReply) {
-		exact = q.Exact
+		exact = q.Exact || q.DatePrompt
 		st.SelectedRooms = nil
 		st.SelectedCategory = nil
 		st.AwaitingProof = false
@@ -771,7 +773,7 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	}
 	st.ConfigEpoch = config.Epoch
 	explicitBudget := text == "orçamento" || text == "orcamento" || strings.HasPrefix(text, "orçamento ") || strings.HasPrefix(text, "orcamento ")
-	if idle && !explicitBudget && len(oneShotDateRE.FindAllString(text, -1)) == 2 && (oneShotAdultsRE.MatchString(text) || oneShotRoomsRE.MatchString(text)) {
+	if dateRequest {
 		explicitBudget = true
 	}
 	if idle && !explicitBudget {
@@ -974,6 +976,10 @@ func (s *Service) prefillOneShot(ctx context.Context, account, contact, message 
 		day, _ := strconv.Atoi(d[1])
 		month, _ := strconv.Atoi(d[2])
 		return fmt.Sprintf("%02d/%02d/%s", day, month, d[3])
+	}
+	if oneShotAdultsRE.FindStringSubmatch(message) == nil && !oneShotRoomsRE.MatchString(message) {
+		next, err := s.runQuote(ctx, account, contact, message)
+		return next, true, err
 	}
 	steps := []string{format(dates[0]), format(dates[1])}
 	rooms := "1"

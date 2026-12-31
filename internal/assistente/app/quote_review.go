@@ -16,7 +16,7 @@ import (
 )
 
 const reviewStep = "PUBLIC_QUOTE_REVIEW"
-const editHelp = "O que deseja corrigir? Envie entrada, saída, quartos, adultos, crianças ou idades. Para vários quartos, indique qual deles. Ex.: “quarto 2, 3 adultos”. Envie *resumo* para conferir."
+const editHelp = "O que deseja corrigir? Envie *chegada*, *saída*, quartos, adultos, crianças ou idades. Para vários quartos, indique qual deles. Ex.: “quarto 2, 3 adultos”. Envie *resumo* para conferir."
 
 func (a *App) review(ctx context.Context, s conversation.Session, p publicQuotePayload, note string) (commercial.QuoteReply, error) {
 	s.Type = reviewStep
@@ -37,7 +37,7 @@ func summary(p publicQuotePayload, note string) string {
 	out, _ := parseQuoteDate(p.CheckOut)
 	nights := int(out.Sub(in).Hours() / 24)
 	var b strings.Builder
-	fmt.Fprintf(&b, "*Confira sua hospedagem*\nEntrada: %s\nSaída: %s\nDiárias: %d • Quartos: %d\n", p.CheckIn, p.CheckOut, nights, p.Rooms)
+	fmt.Fprintf(&b, "*Confira sua hospedagem*\n*Chegada:* %s\n*Saída:* %s\nDiárias: %d • Quartos: %d\n", p.CheckIn, p.CheckOut, nights, p.Rooms)
 	if p.Rooms > 6 {
 		fmt.Fprintf(&b, "Grupo: %s\n", roomConfiguration(publicRoom{p.TotalAdults, p.GroupAges}))
 	} else {
@@ -124,7 +124,7 @@ func (a *App) editReview(ctx context.Context, s conversation.Session, p publicQu
 		in, ok := correctedDate(dates[0], p.CheckIn)
 		out, ok2 := correctedDate(dates[1], p.CheckOut)
 		if !ok || !ok2 || !publicCheckInAllowed(in, time.Now()) || !out.After(in) {
-			return show("Confira as datas. A saída deve ser posterior à entrada. Envie as duas datas em DD/MM/AAAA.")
+			return show("Confira as datas. A *saída* deve ser depois da *chegada*. Envie as duas datas em DD/MM/AAAA.")
 		}
 		p.CheckIn = in.Format("02/01/2006")
 		p.CheckOut = out.Format("02/01/2006")
@@ -177,7 +177,7 @@ func (a *App) editReview(ctx context.Context, s conversation.Session, p publicQu
 	}
 	p.Edit = field
 	if field == "datas" {
-		return show("Envie a nova entrada e a nova saída em DD/MM/AAAA.")
+		return show("Envie a nova *chegada* e a nova *saída* em DD/MM/AAAA.")
 	}
 	if field == "entrada" || field == "saída" {
 		ref := p.CheckIn
@@ -186,7 +186,11 @@ func (a *App) editReview(ctx context.Context, s conversation.Session, p publicQu
 		}
 		d, ok := correctedDate(raw, ref)
 		if !ok {
-			return show("Qual a nova data de " + field + "? Use DD/MM/AAAA.")
+			label := field
+			if label == "entrada" {
+				label = "chegada"
+			}
+			return show("Qual a nova data de *" + label + "*? Envie dia, mês e ano.")
 		}
 		in, _ := parseQuoteDate(p.CheckIn)
 		out, _ := parseQuoteDate(p.CheckOut)
@@ -196,7 +200,7 @@ func (a *App) editReview(ctx context.Context, s conversation.Session, p publicQu
 			out = d
 		}
 		if !publicCheckInAllowed(in, time.Now()) || !out.After(in) {
-			return show("A entrada não pode estar no passado e a saída precisa ser posterior. Envie a data correta ou as duas datas juntas.")
+			return show("A *chegada* não pode estar no passado e a *saída* precisa ser posterior à chegada. Envie a data correta ou as duas datas juntas.")
 		}
 		p.CheckIn = in.Format("02/01/2006")
 		p.CheckOut = out.Format("02/01/2006")
