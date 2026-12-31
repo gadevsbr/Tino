@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 127 - Config comercial mesclada e salva nas duas contas v0.31.2
+
+- Linha vazia na Comercial bloqueava o fallback. Configuration mescla campos vazios da outra conta; SaveCommercialConfig grava em todas as contas conectadas.
+
 ## Etapa 126 - Config comercial vale pras duas contas v0.31.1
 
 - Desktop salvava config na conta Operacao; atendimento (teste e comercial) lia a Comercial e pegava mensagens vazias. Configuration cai pra config salva existente.

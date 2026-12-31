@@ -300,11 +300,46 @@ func (s *Service) Configuration(ctx context.Context, account string) (Config, er
 		return Config{}, err
 	}
 	var config Config
-	err = json.Unmarshal([]byte(raw), &config)
+	if err = json.Unmarshal([]byte(raw), &config); err != nil {
+		return config, err
+	}
+	// Merge empty fields from another account's saved configuration: the
+	// desktop and the guest-facing account may hold separate rows.
+	if config.FinalMessage1 == "" || config.FinalMessage2 == "" || config.FinalMessage3 == "" || config.FinalMessage4 == "" || len(config.Allowlist) == 0 {
+		rows, qerr := s.db.QueryContext(ctx, `SELECT config FROM commercial_config WHERE account<>?`, account)
+		if qerr == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var otherRaw string
+				if rows.Scan(&otherRaw) != nil {
+					continue
+				}
+				var other Config
+				if json.Unmarshal([]byte(otherRaw), &other) != nil {
+					continue
+				}
+				if config.FinalMessage1 == "" {
+					config.FinalMessage1 = other.FinalMessage1
+				}
+				if config.FinalMessage2 == "" {
+					config.FinalMessage2 = other.FinalMessage2
+				}
+				if config.FinalMessage3 == "" {
+					config.FinalMessage3 = other.FinalMessage3
+				}
+				if config.FinalMessage4 == "" {
+					config.FinalMessage4 = other.FinalMessage4
+				}
+				if len(config.Allowlist) == 0 {
+					config.Allowlist = other.Allowlist
+				}
+			}
+		}
+	}
 	if config.GroupPhone == "" {
 		config.GroupPhone = defaultGroupPhone
 	}
-	return config, err
+	return config, nil
 }
 func (s *Service) load(ctx context.Context, account, contact string) (state, error) {
 	var raw string

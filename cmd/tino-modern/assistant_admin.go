@@ -208,8 +208,27 @@ func (a *App) SaveCommercialConfig(cfg CommercialConfigDTO) error {
 	if len(groupPhone) < 10 || len(groupPhone) > 15 {
 		return errors.New("telefone do setor de grupos precisa ter DDI e entre 10 e 15 dígitos")
 	}
-	if err = r.commercial.Configure(a.ctx, account, commercial.Config{Mode: commercial.Mode(cfg.Mode), Allowlist: allow, GroupPhone: groupPhone, FinalMessage1: cfg.FinalMessage1, FinalMessage2: cfg.FinalMessage2, FinalMessage3: cfg.FinalMessage3, FinalMessage4: cfg.FinalMessage4}); err != nil {
-		return err
+	conf := commercial.Config{Mode: commercial.Mode(cfg.Mode), Allowlist: allow, GroupPhone: groupPhone, FinalMessage1: cfg.FinalMessage1, FinalMessage2: cfg.FinalMessage2, FinalMessage3: cfg.FinalMessage3, FinalMessage4: cfg.FinalMessage4}
+	// Save under every connected account: guests are served by Comercial,
+	// the desktop session is Operacao.
+	saved := map[string]bool{}
+	for _, mgr := range a.mgrs {
+		if mgr == nil || mgr.Client.Store.ID == nil {
+			continue
+		}
+		jid := mgr.Client.Store.ID.ToNonAD().String()
+		if saved[jid] {
+			continue
+		}
+		saved[jid] = true
+		if err = r.commercial.Configure(a.ctx, jid, conf); err != nil {
+			return err
+		}
+	}
+	if !saved[account] {
+		if err = r.commercial.Configure(a.ctx, account, conf); err != nil {
+			return err
+		}
 	}
 	if a.eventsReady {
 		a.emitActivity("Atendimento comercial", "Modo alterado para "+cfg.Mode, "success")
