@@ -10,7 +10,7 @@ import {
 import {
   ChooseCSV, ChooseWorkspace, Connect, ExportAudit, GetCapabilities, GetFlow,
   GetMessages, GetStatus, ListChats, ResetSession, RunBatch, SaveCapabilities,
-  SaveFlow, SendMessage, StartFlow, TestFlow
+  ReviseDraft, SaveFlow, SendMessage, StartFlow, TestFlow
   , ExportOperationalPDF, FinanceDashboard, GetReceiptPreview, ListAdvances,
   ListReceipts, ListStatementWeeks, ShareOperationalPDF, ChooseCashPDFs, ImportCashPDFs
 } from '../wailsjs/go/main/App'
@@ -130,8 +130,22 @@ function ChatWorkspace({ notify }) {
   }
   useEffect(()=>{refresh();const offChanged=EventsOn('chats:changed',()=>refresh());const offPresence=EventsOn('chats:presence',evt=>{if(evt?.jid===selectedRef.current?.JID)setTyping(evt.state==='composing')});const timer=setInterval(()=>refresh(),15000);return()=>{offChanged();offPresence();clearInterval(timer)}},[search])
   useEffect(()=>{const el=scrollRef.current;if(!el)return;if(stickRef.current||messages.at(-1)?.FromMe)requestAnimationFrame(()=>el.scrollTo({top:el.scrollHeight,behavior:'smooth'}))},[messages])
-  const open=async c=>{setSelected(c);selectedRef.current=c;stickRef.current=true;try{setMessages(await GetMessages(c.JID)||[]);setChats(await ListChats(search)||[])}catch(e){notify(String(e),'error')}}
-  const send=async()=>{if(!selected||!text.trim())return;const body=text.trim();setSending(true);try{await SendMessage(selected.JID,body);setText('');stickRef.current=true;await refresh()}catch(e){notify(String(e),'error')}finally{setSending(false)}}
+  const [review,setReview]=useState(null)
+  const reviewSeq=useRef(0)
+  const clearReview=()=>{reviewSeq.current++;setReview(null)}
+  const revise=async()=>{
+    if(!text.trim()||!window.confirm('Enviar apenas este rascunho à Cloudflare para revisão com IA?'))return
+    const seq=++reviewSeq.current
+    setReview({pending:true})
+    try{
+      const suggestion=await ReviseDraft(text)
+      if(seq===reviewSeq.current)setReview({suggestion})
+    }catch(e){
+      if(seq===reviewSeq.current){setReview(null);notify(String(e),'error')}
+    }
+  }
+  const open=async c=>{clearReview();setSelected(c);selectedRef.current=c;stickRef.current=true;try{setMessages(await GetMessages(c.JID)||[]);setChats(await ListChats(search)||[])}catch(e){notify(String(e),'error')}}
+  const send=async()=>{if(!selected||!text.trim())return;clearReview();const body=text.trim();setSending(true);try{await SendMessage(selected.JID,body);setText('');stickRef.current=true;await refresh()}catch(e){notify(String(e),'error')}finally{setSending(false)}}
   const onKeyDown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}}
   const visible=chats.filter(c=>filter==='unread'?c.Unread>0:filter==='groups'?c.JID.endsWith('@g.us'):true)
   const unreadTotal=chats.reduce((sum,c)=>sum+c.Unread,0)
@@ -145,7 +159,13 @@ function ChatWorkspace({ notify }) {
     <section className="wa-chat">{selected?<>
       <header className="wa-chat-head"><ChatAvatar chat={selected}/><div className="wa-chat-identity"><b>{displayChatName(selected)}</b><small className={typing?'typing':''}>{typing?'digitando…':selected.JID.endsWith('@g.us')?'grupo do WhatsApp':'mensagens sincronizadas em tempo real'}</small></div><span className={`wa-live ${live?'online':''}`}><i/>{live?'Ao vivo':'Reconectando'}</span><button className="wa-icon" title="Buscar nesta conversa"><Search/></button><button className="wa-icon" title="Mais opções"><MoreHorizontal/></button></header>
       <div className="wa-message-scroll" ref={scrollRef} onScroll={e=>{const el=e.currentTarget;stickRef.current=el.scrollHeight-el.scrollTop-el.clientHeight<90}}>{messages.length>0&&<div className="wa-day"><span>{messageDay(messages[0].Timestamp)}</span></div>}{messages.map((m,i)=><React.Fragment key={m.ID}>{i>0&&dayKey(messages[i-1].Timestamp)!==dayKey(m.Timestamp)&&<div className="wa-day"><span>{messageDay(m.Timestamp)}</span></div>}<div className={`wa-bubble ${m.FromMe?'mine':'theirs'}`}><p>{m.Text}</p><span className="wa-meta"><time>{messageTime(m.Timestamp)}</time>{m.FromMe&&<CheckCheck/>}</span></div></React.Fragment>)}{typing&&<div className="wa-typing"><i/><i/><i/></div>}</div>
-      <footer className="wa-composer"><button title="Emoji"><Smile/></button><button title="Anexar"><Paperclip/></button><textarea rows="1" value={text} onChange={e=>setText(e.target.value)} onKeyDown={onKeyDown} placeholder="Digite uma mensagem"/><button className={text.trim()?'send':'mic'} title={text.trim()?'Enviar':'Mensagem de voz'} onClick={text.trim()?send:undefined} disabled={sending}>{sending?<LoaderCircle className="spin"/>:text.trim()?<Send/>:<Mic/>}</button></footer>
+      {review?.suggestion&&<aside className="wa-review">
+        <strong>Sugestão do Cloudflare Workers AI</strong>
+        <p>{review.suggestion}</p>
+        <button onClick={()=>{setText(review.suggestion);clearReview()}}>Usar sugestão</button>
+        <button onClick={clearReview}>Descartar</button>
+      </aside>}
+      <footer className="wa-composer"><button title="Revisar rascunho com Cloudflare Workers AI" disabled={sending||review?.pending||!text.trim()} onClick={revise}>{review?.pending?<LoaderCircle className="spin"/>:<Sparkles/>}</button><button title="Emoji"><Smile/></button><button title="Anexar"><Paperclip/></button><textarea rows="1" value={text} onChange={e=>{clearReview();setText(e.target.value)}} onKeyDown={onKeyDown} placeholder="Digite uma mensagem"/><button className={text.trim()?'send':'mic'} title={text.trim()?'Enviar':'Mensagem de voz'} onClick={text.trim()?send:undefined} disabled={sending}>{sending?<LoaderCircle className="spin"/>:text.trim()?<Send/>:<Mic/>}</button></footer>
     </>:<div className="wa-chat-empty"><div className="wa-empty-orbit"><MessageCircle/></div><h2>Tino Conversas</h2><p>Envie e receba mensagens sem precisar atualizar a tela.</p><span className={`wa-live ${live?'online':''}`}><i/>{live?'Sincronização em tempo real ativa':'Reconectando eventos'}</span></div>}</section>
   </div>
 }

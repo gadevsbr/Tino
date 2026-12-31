@@ -95,3 +95,18 @@ O dashboard abre no mês corrente e, após uma importação, passa automaticamen
 ## Evidência de entrega
 
 Build e testes locais validam apenas código/artefato. Pareamento QR, estabilidade prolongada, entrega real, políticas do provedor e comportamento em uma máquina Windows diferente exigem validação externa separada.
+
+## Revisão de mensagens com IA
+
+O provedor padrão em **Conversas** é o Cloudflare Workers AI, com o modelo
+`@cf/meta/llama-3.3-70b-instruct-fp8-fast`. Na conta Cloudflare, copie o ID
+da conta e crie um token limitado a essa conta com permissões Workers AI Read e Edit
+para executar inferências. No Windows, abra **Editar as variáveis de ambiente
+da sua conta** e crie as variáveis de usuário `CLOUDFLARE_ACCOUNT_ID` (ID)
+e `CLOUDFLARE_AI_TOKEN` (token). Reinicie o Tino após configurar.
+
+Digite um rascunho de até 2.000 caracteres e clique nas estrelas. Ao confirmar,
+o Tino envia somente o rascunho para revisão na Cloudflare. Evite dados sensíveis.
+Confira a sugestão antes de aplicá-la. O envio ao WhatsApp continua manual.
+Sem credenciais, as demais funções continuam disponíveis. Não inclua o token
+no código, no frontend ou no executável distribuído.
