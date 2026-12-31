@@ -564,6 +564,10 @@ func (s *Service) handleGuestAs(ctx context.Context, account, stateContact, disp
 	if !testSession && !admitted(cfg, stateContact) {
 		return
 	}
+	ctx = commercial.WithSearchNotice(ctx, func(body string) error {
+		_, err := s.sendMessage(ctx, chat, &waE2E.Message{Conversation: proto.String(body)})
+		return err
+	})
 	result, err := s.commercial.Handle(ctx, commercial.Input{Account: account, Contact: stateContact, MessageID: messageID, Text: text, Now: time.Now(), TestSession: testSession, Audio: audio})
 	if err != nil {
 		slog.Error("commercial guest handling failed")

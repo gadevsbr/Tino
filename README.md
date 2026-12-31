@@ -155,3 +155,11 @@ Ao mudar para Público, confira a prévia por conta e clique em **Ativar comerci
 Em **Conversas**, use **Assumir atendimento** para interromper a IA naquela conversa. Mensagens manuais detectadas no celular, no WhatsApp Web ou na tela Conversas também interrompem as próximas respostas. Mensagens já entregues ao WhatsApp não podem ser canceladas. A proteção permanece após a meia-noite e ao reiniciar.
 
 Use **Liberar para IA** quando a recepção terminar. Isso encerra o orçamento em andamento e permite atender novas mensagens com o comercial ativo. O Tino não responde retroativamente. Se a sincronização ainda estiver em andamento, aguarde antes de liberar. O histórico não sincronizado no dispositivo pode exigir intervenção manual.
+
+### Conferência do orçamento comercial
+
+Antes de consultar a disponibilidade ou encaminhar um grupo, o Tino mostra as datas, diárias e ocupação. O hóspede confirma com **sim**, pede **corrigir** ou informa uma alteração. Exemplos de mensagens aceitas incluem “saída dia 28”, “entrada 25/02/2027”, “quarto 2, 3 adultos” e “quarto 1, 1 criança de 5 anos”. Para mudar ambos os dias de uma vez, envie as duas datas completas. Um dia isolado mantém o mês e o ano do campo escolhido.
+
+O resumo atualizado exige nova confirmação. **Voltar** abandona a edição que ainda aguarda dados. Ao diminuir o número de quartos, permanecem os primeiros quartos da lista. Ao aumentar, o Tino pergunta a ocupação dos novos quartos. Acima de seis quartos o fluxo usa totais do grupo. Ao voltar de grupo para quartos individuais, será preciso redistribuir os hóspedes.
+
+Antes da etapa de pagamento, **corrigir** também permite revisar uma proposta já enviada. As opções anteriores são descartadas e uma nova consulta depende de confirmação. Se faltar o resultado de algum quarto, não há seleção parcial. É possível tentar novamente, alterar as datas ou falar com a recepção.

@@ -74,6 +74,7 @@ type PreReservation struct {
 	Rooms             []QuoteRoom
 }
 type QuoteReply struct {
+	Exact        bool
 	Handoff      bool
 	Text         string
 	Messages     []string
@@ -119,6 +120,7 @@ func (s *Service) Assistant() AssistantFunc {
 }
 
 type state struct {
+	LastPrompt       string              `json:"last_prompt,omitempty"`
 	ConfigEpoch      int64               `json:"config_epoch"`
 	LastSeen         time.Time           `json:"last_seen"`
 	Paused           bool                `json:"paused"`
@@ -134,7 +136,7 @@ type state struct {
 
 const defaultGroupPhone = "5573988240413"
 const menu = "Como posso ajudar hoje?\n1 — Fazer um orçamento\n2 — Falar com um atendente sobre outro assunto\n\nResponda com 1 ou 2."
-const greeting = "Olá! Que bom receber sua mensagem. Sou o assistente virtual do Hotel Paraíso Tropical."
+const greeting = "Olá! Seja bem-vindo ao Hotel Paraíso Tropical! Sou o Tino, assistente virtual do hotel."
 
 // New creates only this package's tables, without changing domain migrations.
 // Construct one service per running transport and reuse it for all messages.
@@ -619,8 +621,21 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	}
 	text := strings.ToLower(strings.TrimSpace(in.Text))
 	guestMessage := in.Text
+	if !idle && !st.Paused && !in.Audio && !st.AwaitingProof && (st.QuoteActive || st.Plan != nil) {
+		currentPlan := st.Plan
+		if in.Now.Sub(st.QuotedAt) >= 24*time.Hour {
+			currentPlan = nil
+		}
+		if answer := guestQuestion(guestMessage, currentPlan, len(st.SelectedRooms)); answer != "" {
+			if st.QuoteActive && st.LastPrompt != "" {
+				answer += "\n\n" + st.LastPrompt
+			}
+			return Reply{Handled: true, Text: answer}, s.save(ctx, in, st)
+		}
+	}
+	editing := !idle && !st.Paused && !st.AwaitingProof && st.Plan != nil && WantsCorrection(guestMessage)
 	assist := s.trackedAssistant(in.Account, in.Contact)
-	if !idle && !st.Paused && !in.Audio && assist != nil {
+	if !editing && !idle && !st.Paused && !in.Audio && assist != nil {
 		if st.AwaitingChoice {
 			if text != "1" && text != "2" && text != "sair" && text != "cancelar" {
 				in.Text = NormalizeDialogue(ctx, assist, DialogueRequest{Step: "TRIAGE", Message: in.Text, Options: []string{"orçamento", "atendente"}})
@@ -649,13 +664,52 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		}
 		text = strings.ToLower(strings.TrimSpace(in.Text))
 	}
+	exact := false
 	r := Reply{Handled: true}
+	applyQuote := func(q QuoteReply) {
+		exact = q.Exact
+		st.SelectedRooms = nil
+		st.SelectedCategory = nil
+		st.AwaitingProof = false
+		st.QuoteActive = q.Active
+		st.LastPrompt = ""
+		if q.Active {
+			st.LastPrompt = q.Text
+		}
+		if q.Handoff {
+			st.Paused = true
+			r.Handoff = true
+		}
+		st.Categories = q.Categories
+		st.Plan = q.Plan
+		r.Text = q.Text
+		r.Messages = append(r.Messages, q.Messages...)
+		r.GroupRequest = q.GroupRequest
+		r.Categories = q.Categories
+		if q.Plan != nil && len(q.Plan.Rooms) > 0 {
+			st.QuotedAt = in.Now
+			r.SelectionPrompt = roomCategorySelectionPrompt(1, len(q.Plan.Rooms), q.Plan.Rooms[0].Categories)
+		} else if len(q.Categories) > 0 {
+			st.QuotedAt = in.Now
+			r.SelectionPrompt = categorySelectionPrompt(q.Categories)
+		}
+		if len(q.Categories) > 0 {
+			for _, msg := range []string{config.FinalMessage1, config.FinalMessage2} {
+				if strings.TrimSpace(msg) != "" {
+					r.AfterCatalog = append(r.AfterCatalog, msg)
+				}
+			}
+		}
+	}
 	finish := func() (Reply, error) {
 		if r.Handoff && r.HandoffSummary == "" {
 			r.HandoffSummary = handoffSummary(st, guestMessage)
 		}
 		if err := s.save(ctx, in, st); err != nil {
 			return Reply{}, err
+		}
+		if exact {
+			return r, nil
 		}
 		r.Text = HumanizeDialogue(ctx, assist, guestMessage, r.Text)
 		if r.SelectionPrompt != "" {
@@ -717,6 +771,9 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	}
 	st.ConfigEpoch = config.Epoch
 	explicitBudget := text == "orçamento" || text == "orcamento" || strings.HasPrefix(text, "orçamento ") || strings.HasPrefix(text, "orcamento ")
+	if idle && !explicitBudget && len(oneShotDateRE.FindAllString(text, -1)) == 2 && (oneShotAdultsRE.MatchString(text) || oneShotRoomsRE.MatchString(text)) {
+		explicitBudget = true
+	}
 	if idle && !explicitBudget {
 		r.Text = greeting + "\n\n" + menu
 		return finish()
@@ -757,31 +814,7 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 				return Reply{}, e
 			}
 		}
-		st.QuoteActive = q.Active
-		if q.Handoff {
-			st.Paused = true
-			r.Handoff = true
-		}
-		st.Categories = q.Categories
-		st.Plan = q.Plan
-		r.Text = q.Text
-		r.Messages = append(r.Messages, q.Messages...)
-		r.GroupRequest = q.GroupRequest
-		r.Categories = q.Categories
-		if q.Plan != nil && len(q.Plan.Rooms) > 0 {
-			st.QuotedAt = in.Now
-			r.SelectionPrompt = roomCategorySelectionPrompt(1, len(q.Plan.Rooms), q.Plan.Rooms[0].Categories)
-		} else if len(q.Categories) > 0 {
-			st.QuotedAt = in.Now
-			r.SelectionPrompt = categorySelectionPrompt(q.Categories)
-		}
-		if len(q.Categories) > 0 {
-			for _, msg := range []string{config.FinalMessage1, config.FinalMessage2} {
-				if strings.TrimSpace(msg) != "" {
-					r.AfterCatalog = append(r.AfterCatalog, msg)
-				}
-			}
-		}
+		applyQuote(q)
 	} else if text == "cancelar" || text == "menu" {
 		if st.QuoteActive {
 			if _, e := s.runQuote(ctx, in.Account, in.Contact, "cancelar"); e != nil {
@@ -792,37 +825,12 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		st.Categories = nil
 		st.AwaitingProof = false
 		r.Text = menu
-	} else if st.QuoteActive {
+	} else if st.QuoteActive || (editing && st.Plan != nil) {
 		q, e := s.runQuote(ctx, in.Account, in.Contact, in.Text)
 		if e != nil {
 			return Reply{}, e
 		}
-		st.QuoteActive = q.Active
-		if q.Handoff {
-			st.Paused = true
-			r.Handoff = true
-		}
-		st.Categories = q.Categories
-		st.Plan = q.Plan
-		r.Text = q.Text
-		r.Messages = append(r.Messages, q.Messages...)
-		r.GroupRequest = q.GroupRequest
-		r.Categories = q.Categories
-		if len(q.Categories) > 0 {
-			st.QuotedAt = in.Now
-			st.AwaitingProof = false
-			for _, msg := range []string{config.FinalMessage1, config.FinalMessage2} {
-				if strings.TrimSpace(msg) != "" {
-					r.AfterCatalog = append(r.AfterCatalog, msg)
-				}
-			}
-			if q.Plan != nil && len(q.Plan.Rooms) > 0 {
-				r.Text = roomCategorySelectionPrompt(1, len(q.Plan.Rooms), q.Plan.Rooms[0].Categories)
-				r.Messages = r.Messages[len(q.Messages):]
-			} else {
-				r.Text = categorySelectionPrompt(q.Categories)
-			}
-		}
+		applyQuote(q)
 	} else if st.AwaitingProof {
 		// Media without a supported proof must not repeat the payment instruction.
 		if strings.TrimSpace(in.Text) != "" {
@@ -911,7 +919,7 @@ func (s *Service) prefillQuote(ctx context.Context, account, contact, message st
 			return current, err
 		}
 		current = next
-		if !current.Active {
+		if !current.Active || current.Exact {
 			break
 		}
 	}
@@ -931,7 +939,7 @@ func categorySelectionPrompt(categories []omnibees.Category) string {
 			fmt.Fprintf(&b, "   ⚠️ %s\n", category.AvailabilityNotice)
 		}
 	}
-	b.WriteString("\nOu envie *atendente* para falar com nossa equipe. Para encerrar, envie *sair*.")
+	b.WriteString("\nSe precisar mudar os dados, envie *corrigir*. Ou envie *atendente* para falar com nossa equipe. Para encerrar, envie *sair*.")
 	return b.String()
 }
 
@@ -973,6 +981,16 @@ func (s *Service) prefillOneShot(ctx context.Context, account, contact, message 
 		rooms = m[1]
 	}
 	steps = append(steps, rooms)
+	if rooms != "1" {
+		for _, step := range steps {
+			next, err := s.runQuote(ctx, account, contact, step)
+			if err != nil || !next.Active || next.Exact {
+				return next, true, err
+			}
+			current = next
+		}
+		return current, true, nil
+	}
 	adults := oneShotAdultsRE.FindStringSubmatch(message)
 	if adults == nil {
 		return current, false, nil
@@ -985,9 +1003,7 @@ func (s *Service) prefillOneShot(ctx context.Context, account, contact, message 
 	steps = append(steps, children)
 	if children != "0" {
 		ages := oneShotAgesRE.FindAllStringSubmatch(message, -1)
-		if len(ages) == 0 {
-			steps = steps[:len(steps)-1]
-		} else {
+		if len(ages) > 0 {
 			parts := make([]string, len(ages))
 			for i, age := range ages {
 				parts[i] = age[1]
@@ -1001,7 +1017,7 @@ func (s *Service) prefillOneShot(ctx context.Context, account, contact, message 
 			return current, true, err
 		}
 		current = next
-		if !current.Active {
+		if !current.Active || current.Exact {
 			break
 		}
 	}

@@ -1,0 +1,52 @@
+package commercial
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/gadevsbr/tino/internal/assistente/utils"
+)
+
+// Only quote facts backed by the rate contract or the current room.
+func guestQuestion(message string, plan *QuotePlan, room int) string {
+	text := utils.Normalize(message)
+	switch {
+	case strings.Contains(text, "cafe da manha"):
+		return "O orçamento de hospedagem inclui café da manhã."
+	case strings.Contains(text, "piscina") || strings.Contains(text, "estacionamento") || strings.Contains(text, "aceita pet"):
+		return "A recepção pode confirmar esse detalhe. Envie *atendente* se quiser falar com a equipe."
+	case strings.Contains(text, "desconto"):
+		return "Para verificar uma condição especial, envie *atendente*. Os preços da consulta seguem as tarifas disponíveis."
+	case text == "vou pensar" || text == "vou ver e te aviso":
+		return "Claro, fique à vontade. Se precisar de ajuda, é só chamar."
+	}
+	if plan == nil || room >= len(plan.Rooms) {
+		return ""
+	}
+	if !strings.Contains(text, "caro") && !strings.Contains(text, "mais barat") && !strings.Contains(text, "mais economic") && !strings.Contains(text, "recomenda") {
+		return ""
+	}
+	var best string
+	var price int64
+	for _, c := range plan.Rooms[room].Categories {
+		if c.TotalCents > 0 && (price == 0 || c.TotalCents < price) {
+			best = c.Name
+			price = c.TotalCents
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return fmt.Sprintf("Para o quarto %d, a opção de menor valor nesta consulta é %s, por %s no período. Quer escolher essa categoria ou comparar as outras?", room+1, best, formatBRL(price))
+}
+
+// An explicit edit before category selection invalidates the old prices.
+func WantsCorrection(raw string) bool {
+	text := utils.Normalize(raw)
+	for _, prefix := range []string{"corrigir", "alterar", "mudar", "trocar", "editar", "quero alterar", "quero mudar", "preciso mudar", "na verdade", "ajustar", "nova entrada", "nova saida"} {
+		if text == prefix || strings.HasPrefix(text, prefix+" ") {
+			return true
+		}
+	}
+	return false
+}

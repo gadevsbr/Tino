@@ -18,7 +18,7 @@ func TestPublicQuoteCollectsAllRoomsBeforeFetching(t *testing.T) {
 		calls = append(calls, s)
 		return omnibees.Result{Text: fmt.Sprintf("total para %d", s.Adults), Categories: []omnibees.Category{{Key: fmt.Sprintf("cat-%d", s.Adults), Name: "Categoria"}}}, nil
 	}
-	steps := []string{"orçamento", "10/12/2099", "12/12/2099", "2", "2", "1", "7", "3", "0"}
+	steps := []string{"orçamento", "10/12/2099", "12/12/2099", "2", "2", "1", "7", "3", "0", "sim"}
 	var lastText string
 	var messages int
 	for i, input := range steps {
@@ -35,7 +35,7 @@ func TestPublicQuoteCollectsAllRoomsBeforeFetching(t *testing.T) {
 	if len(calls) != 2 || calls[0].Adults != 2 || fmt.Sprint(calls[0].Ages) != "[7]" || calls[1].Adults != 3 {
 		t.Fatal(calls)
 	}
-	if messages != 2 || lastText != "" {
+	if messages != 2 || !strings.Contains(lastText, "período inteiro") {
 		t.Fatalf("messages=%d text=%q", messages, lastText)
 	}
 	r, _ := a.publicQuote(ctx, "a", "g", "qualquer", fetch)
@@ -52,7 +52,7 @@ func TestPublicQuoteForwardsGroupAfterGeneralInformation(t *testing.T) {
 		fetchCalls++
 		return omnibees.Result{}, nil
 	}
-	steps := []string{"orçamento", "10/12/2099", "12/12/2099", "7", "18", "2", "4, 9"}
+	steps := []string{"orçamento", "10/12/2099", "12/12/2099", "7", "18", "2", "4, 9", "sim"}
 	var resultText, request string
 	for _, input := range steps {
 		r, err := a.publicQuote(ctx, "a", "grupo", input, fetch)

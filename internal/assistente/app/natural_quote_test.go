@@ -24,7 +24,7 @@ func TestNaturalQuoteUsesValidatedDataAndDoesNotExecuteOperatorCommands(t *testi
 		return omnibees.Result{Text: "Preço confirmado: R$ 2.290,36", Categories: []omnibees.Category{{Key: "verified", Name: "Suíte verificada"}}}, nil
 	}
 	var result commercial.QuoteReply
-	for _, input := range []string{"orçamento", "dia dez de dezembro", "até dia doze", "para 01", "somos um casal", "uma criança", "minha filha tem três anos"} {
+	for _, input := range []string{"orçamento", "dia dez de dezembro", "até dia doze", "para 01", "somos um casal", "uma criança", "minha filha tem três anos", "sim"} {
 		var err error
 		result, err = a.publicQuote(ctx, "a", "g", input, fetch)
 		if err != nil {

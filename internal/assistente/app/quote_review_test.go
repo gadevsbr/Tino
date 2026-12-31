@@ -1,0 +1,188 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"github.com/gadevsbr/tino/internal/assistente/commercial"
+	"github.com/gadevsbr/tino/internal/assistente/database"
+	"github.com/gadevsbr/tino/internal/assistente/omnibees"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestReviewEditsBeforeSearch(t *testing.T) {
+	a, _ := testApp(t)
+	var calls []omnibees.Search
+	notices := 0
+	ctx := commercial.WithSearchNotice(context.Background(), func(string) error { notices++; return nil })
+	fetch := func(_ context.Context, s omnibees.Search) (omnibees.Result, error) {
+		calls = append(calls, s)
+		return omnibees.Result{Text: "valor", Categories: []omnibees.Category{{Key: "triplo"}}}, nil
+	}
+	send := func(text string) commercial.QuoteReply {
+		t.Helper()
+		r, e := a.publicQuote(ctx, "a", "g", text, fetch)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r
+	}
+	for _, msg := range []string{"orçamento", "10/12/2099", "12/12/2099", "2", "2", "2", "4, 7", "1", "0"} {
+		send(msg)
+	}
+	for _, step := range [][2]string{
+		{"resumo", "Diárias: 2"}, {"não", "corrigir"}, {"mudar a saída para dia 09", "posterior"}, {"sim", "correção"}, {"dia 14", "Diárias: 4"},
+		{"quarto 2, 3 adultos", "Quarto 2: 3 adulto"}, {"quarto 1, 5 adultos", "5 pessoas"}, {"voltar", "Quarto 1: 2 adulto"},
+		{"quarto 1, crianças", "valor"}, {"1", "idade"}, {"18", "17"}, {"6", "6 ano"}, {"mais um quarto", "Quarto 3"}, {"2", "crianças"}, {"0", "Quartos: 3"}, {"2 quartos", "Quartos: 2"},
+	} {
+		r := send(step[0])
+		if !r.Active || !strings.Contains(r.Text, step[1]) {
+			t.Fatalf("%q: %s", step[0], r.Text)
+		}
+	}
+	if len(calls) != 0 || notices != 0 {
+		t.Fatal("consultou sem consentimento")
+	}
+	r := send("sim")
+	if len(calls) != 2 || calls[0].CheckOut.Day() != 14 || calls[0].Adults != 2 || fmt.Sprint(calls[0].Ages) != "[6]" || calls[1].Adults != 3 || r.Active || notices != 1 {
+		t.Fatal(calls, r, notices)
+	}
+	send("sim")
+	if len(calls) != 2 {
+		t.Fatal("consulta repetida")
+	}
+}
+func TestReviewPartialFailureKeepsData(t *testing.T) {
+	a, _ := testApp(t)
+	broken := true
+	attempts := 0
+	fetch := func(_ context.Context, s omnibees.Search) (omnibees.Result, error) {
+		if s.Adults == 3 && broken {
+			attempts++
+			return omnibees.Result{}, errors.New("offline")
+		}
+		return omnibees.Result{Text: "valor", Categories: []omnibees.Category{{Key: "triplo"}}}, nil
+	}
+	var r commercial.QuoteReply
+	for _, msg := range []string{"orçamento", "10/12/2099", "12/12/2099", "2", "2", "0", "3", "0", "sim"} {
+		var e error
+		r, e = a.publicQuote(context.Background(), "a", "g", msg, fetch)
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	if !r.Active || r.Plan != nil || len(r.Categories) > 0 || len(r.Messages) > 0 || attempts != 2 || !strings.Contains(r.Text, "Quarto 2") {
+		t.Fatal(r)
+	}
+	broken = false
+	r, e := a.publicQuote(context.Background(), "a", "g", "tentar novamente", fetch)
+	if e != nil || r.Plan == nil || len(r.Plan.Rooms) != 2 {
+		t.Fatal(e, r)
+	}
+}
+
+func TestReviewCommercialRoundTrip(t *testing.T) {
+	a, _ := testApp(t)
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "commercial.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	calls := 0
+	fetch := func(_ context.Context, q omnibees.Search) (omnibees.Result, error) {
+		calls++
+		if q.Adults != 2 || fmt.Sprint(q.Ages) != "[5]" {
+			t.Fatal(q)
+		}
+		return omnibees.Result{Text: "Total: R$ 150,00", Categories: []omnibees.Category{{Key: "a", Name: "Suíte", TotalCents: 15000}}}, nil
+	}
+	svc, err := commercial.New(ctx, db, func(ctx context.Context, account, contact, body string) (commercial.QuoteReply, error) {
+		return a.publicQuote(ctx, account, contact, body, fetch)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.Configure(ctx, "hotel", commercial.Config{Mode: commercial.Public, FinalMessage1: "Condições"}); err != nil {
+		t.Fatal(err)
+	}
+	seq := 0
+	send := func(body string) commercial.Reply {
+		t.Helper()
+		seq++
+		r, e := svc.Handle(ctx, commercial.Input{Account: "hotel", Contact: "guest", MessageID: fmt.Sprint(seq), Now: time.Now(), Text: body})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r
+	}
+	send("orçamento")
+	send("10/12/2099 a 12/12/2099")
+	send("1")
+	r := send("2 adultos e 1 criança de 5 anos")
+	if calls != 0 || !strings.Contains(r.Text, "Confira sua hospedagem") {
+		t.Fatal(r)
+	}
+	if v := send("Tem café da manhã?"); !strings.Contains(v.Text, r.Text) {
+		t.Fatal(v)
+	}
+	if v := send("sim"); calls != 1 || len(v.AfterCatalog) != 1 || !strings.Contains(v.SelectionPrompt, "Suíte") || len(v.Messages) != 1 {
+		t.Fatal(v, calls)
+	}
+	if v := send("achei caro"); !strings.Contains(v.Text, "150,00") {
+		t.Fatal(v)
+	}
+	if v := send("quero mudar a saída para dia 14"); calls != 1 || !strings.Contains(v.Text, "Diárias: 4") {
+		t.Fatal(v)
+	}
+	if v := send("sim"); calls != 2 || !strings.Contains(v.Text, "14/12/2099") {
+		t.Fatal(v)
+	}
+}
+
+func TestMinimumPackageRequiresNewReviewOnDateChange(t *testing.T) {
+	a, _ := testApp(t)
+	calls := 0
+	fetch := func(context.Context, omnibees.Search) (omnibees.Result, error) {
+		calls++
+		return omnibees.Result{Categories: []omnibees.Category{{Name: "Duplo"}}}, nil
+	}
+	send := func(body string) commercial.QuoteReply {
+		r, e := a.publicQuote(context.Background(), "a", "g", body, fetch)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r
+	}
+	for _, m := range []string{"orçamento", "30/12/2099", "01/01/2100", "1", "2", "0"} {
+		send(m)
+	}
+	if r := send("sim"); calls != 0 || !strings.Contains(r.Text, "pacote mínimo") {
+		t.Fatal(r)
+	}
+	if r := send("alterar saída para 04/01/2100"); calls != 0 || !strings.Contains(r.Text, "Diárias: 5") {
+		t.Fatal(r)
+	}
+	if r := send("confirmo"); calls != 1 || r.Plan == nil {
+		t.Fatal(r)
+	}
+}
+
+func TestGroupReviewCorrectionNoEarlyForward(t *testing.T) {
+	a, _ := testApp(t)
+	for _, m := range []string{"orçamento", "10/12/2099", "12/12/2099", "7", "15", "0", "corrigir", "adultos", "18", "confirmar"} {
+		r, e := a.publicQuote(context.Background(), "a", "grupo", m, nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if m != "confirmar" && r.GroupRequest != "" {
+			t.Fatal("premature forwarding")
+		}
+		if m == "confirmar" && !strings.Contains(r.GroupRequest, "Adultos: 18") {
+			t.Fatal(r)
+		}
+	}
+}
