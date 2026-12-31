@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.31.5
+    VERSION: 0.31.6
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção urgente da tela branca em Conversas ao abrir o Tino sem um contato selecionado. Mantém a proteção de atendimento e os controles da recepção.
+          Confira datas, diárias e hóspedes por quarto antes da consulta. Envie “corrigir” para alterar os dados sem reiniciar. O Tino avisa durante a consulta e evita enviar propostas parciais. Mantém a proteção da recepção e a correção da tela branca.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
