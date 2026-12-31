@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.30.0
+    VERSION: 0.30.1
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Áudio do hóspede agora é transcrito e atendido como texto; aviso de atendimento humano leva resumo da conversa; comando funil mostra os contatos por etapa.
+          Correção no catálogo: produto do Business com proprietário em formato LID agora é aceito na configuração.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
