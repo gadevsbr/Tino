@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 123 - Confirmar proprietário do catálogo v0.30.2
+
+- "confirmar proprietario" era capturado pelo comando de confirmação de pagamento (prefixo confirmar) e morria em sql no rows. Excluído do paymentConfirmationCommand.
+
 ## Etapa 122 - Catálogo com LID v0.30.1
 
 - NormalizeAccount aceita HiddenUserServer (LID): produto do catálogo Business chegava com proprietário @lid e era recusado.

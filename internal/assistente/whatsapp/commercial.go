@@ -108,6 +108,9 @@ func (s *Service) paymentConfirmationCommand(ctx context.Context, sender, text s
 		return false
 	}
 	n := utils.Normalize(text)
+	if n == "confirmar proprietario" || n == "confirmar proprietário" {
+		return false // catalog owner confirmation, not a payment
+	}
 	if !strings.HasPrefix(n, "confirmar pagamento ") && !strings.HasPrefix(n, "confirmar ") {
 		return false
 	}
