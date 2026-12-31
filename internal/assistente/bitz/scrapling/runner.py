@@ -68,6 +68,16 @@ class Flow:
             self.cash_report(page)
             return
 
+        # Direct-request path first (mapped from a real HAR capture):
+        # pessoa by CPF -> available rooms -> disponibilidade -> verifica -> save.
+        # Falls back to the click wizard only if it fails before any save.
+        try:
+            if self.api_reservation(page):
+                return
+        except FlowError:
+            raise
+        except Exception:
+            pass
         self.stage = 'identity'
         modal = page.locator('#modal-reserva')
         opened = False
@@ -191,6 +201,132 @@ class Flow:
         page.wait_for_timeout(20000)
         self.result = {'ok': True, 'stage': 'completion', 'code': 'saved',
                        'reference': str(data['codigo']), 'rooms': selected}
+
+    def api_reservation(self, page):
+        """Create/probe a pre-reservation by direct requests inside the logged
+        session. Returns True when handled; False to fall back to clicks.
+        Raises FlowError only after a save attempt (never retry a save)."""
+        r = self.request
+        self.stage = 'api_open'
+        # One click loads the Vue reservation model (vueReserva) and its defaults.
+        for _ in range(3):
+            page.locator('#btn-add-reserva').click()
+            try:
+                page.wait_for_function('window.vueReserva && vueReserva.reserva', timeout=5000)
+                break
+            except Exception:
+                continue
+        else:
+            return False
+        self.stage = 'api_reservation'
+        result = page.evaluate("""async (req) => {
+          const norm = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+          const post = async (url, body, type) => {
+            const res = await fetch(url, {method:'POST', headers:{'X-Requested-With':'XMLHttpRequest', ...(type?{'Content-Type':type}:{})}, body});
+            const text = await res.text();
+            try { return {ok: res.ok, data: JSON.parse(text)}; } catch(e) { return {ok: res.ok, data: null, text: text.slice(0,200)}; }
+          };
+          // 1) pessoa by CPF
+          const pessoa = await post('/sistema/pessoa/get_pessoa_by_documento',
+            new URLSearchParams({documento: req.cpf, tipo: 'DOCUMENTO_OU_PASSAPORTE'}),
+            'application/x-www-form-urlencoded; charset=UTF-8');
+          const modelo = JSON.parse(JSON.stringify(vueReserva.reserva));
+          if (pessoa.data && pessoa.data.pessoa && pessoa.data.pessoa.id) {
+            modelo.pessoa_id = pessoa.data.pessoa.id;
+            modelo.titular = pessoa.data.pessoa.nome || modelo.titular;
+          }
+          if (!Number(modelo.pessoa_id)) return {handled:false, code:'api_pessoa_unresolved'};
+          modelo.cpf = String(req.cpf).replace(/\D/g,'');
+          modelo.data_reserva = req.checkin;
+          modelo.data_saida = req.checkout;
+          modelo.situacao = 'P';
+          modelo.forma_pagamento = 'A';
+          modelo.valor_sinal = 0;
+          // 2) available rooms
+          const data = {checkin:req.checkin, checkout:req.checkout, categoriaSuite:'', composicao:'1',
+            acessibilidade:false, berco:false, casal:false, ordena_numero:true, reservaid:0,
+            situacao:'P', previsaoChegada:'14:00', previsaoSaida:'11:59', tipo:'quarto', posicao:'0'};
+          const roomsRes = await fetch('/sistema/quarto/get_quartos_reserva/?data=' + encodeURIComponent(JSON.stringify(data)),
+            {headers:{'X-Requested-With':'XMLHttpRequest'}});
+          const roomsData = await roomsRes.json().catch(()=>null);
+          const quartos = (roomsData && roomsData.quartos) || [];
+          if (!quartos.length) return {handled:false, code:'api_no_rooms'};
+          const selected = [], used = new Set();
+          for (let i = 0; i < req.categories.length; i++) {
+            const allowed = new Set((req.allowed_rooms[i]||[]).map(String));
+            const chosen = quartos.find(q => {
+              const num = (String(q.numero_quarto).match(/\d+/)||[])[0];
+              return num && !used.has(num) && (!allowed.size || allowed.has(num)) &&
+                     norm(q.descricao) === norm(req.categories[i]);
+            });
+            if (!chosen) return {handled:false, code:'api_category_unavailable'};
+            const num = String(chosen.numero_quarto).match(/\d+/)[0];
+            used.add(num);
+            const tarifa = (chosen.tarifas||[])[0] || {};
+            const dias = [];
+            const [d1,m1,y1] = req.checkin.split('/').map(Number);
+            const [d2,m2,y2] = req.checkout.split('/').map(Number);
+            for (let t = Date.UTC(y1,m1-1,d1); t < Date.UTC(y2,m2-1,d2); t += 86400000) {
+              const dt = new Date(t);
+              dias.push({dia: String(dt.getUTCDate()).padStart(2,'0')+'/'+String(dt.getUTCMonth()+1).padStart(2,'0')+'/'+dt.getUTCFullYear(),
+                         tarifaId: tarifa.id||0, valortarifa: Number(tarifa.valor)||0,
+                         valordiaria: Number(tarifa.valor)||0, valortotal: Number(tarifa.valor)||0});
+            }
+            selected.push({numero: num, entry: {
+              quarto: chosen,
+              item: {tarifaId: tarifa.id||0, tarifa: tarifa.text||tarifa.descricao||'',
+                     valorTarifa: Number(tarifa.valor)||0,
+                     pensao: tarifa.pensao || {id:1,label:'CAFÉ DA MANHÃ',observacoes:'Somente café da manhã'},
+                     refeicoes: [], tarifaCrianca612Id: 0, tarifaCrianca05Id: 0, tarifaPlan: dias,
+                     cafeManha: true, id: modelo.pessoa_id, titular: modelo.titular, cpf: modelo.cpf,
+                     tipoNegociacao: 'N', valor: Number(tarifa.valor)||0, valorDesconto: 0,
+                     acompanhantes: [], situacao: 'P'},
+              lancamentos: [], editado: true, checkin: req.checkin, checkout: req.checkout,
+              situacao: 'P', previsao_chegada: '14:00', previsao_saida: '11:59',
+              permiteEdicaoDoRateio: true, ocultarCampoDeEdicaoRateio: false}});
+          }
+          modelo.quartosSelecionados = selected.map(s => s.entry);
+          // 3) disponibilidade + verifica (same checks the wizard runs)
+          const dispBody = new URLSearchParams();
+          selected.forEach((s, i) => {
+            dispBody.set(`quartos[${i}][quarto]`, s.entry.quarto.id);
+            dispBody.set(`quartos[${i}][checkin]`, req.checkin);
+            dispBody.set(`quartos[${i}][checkout]`, req.checkout);
+            dispBody.set(`quartos[${i}][previsao_chegada]`, '14:00');
+            dispBody.set(`quartos[${i}][previsao_saida]`, '11:59');
+            dispBody.set(`quartos[${i}][situacao_reserva]`, 'P');
+            dispBody.set(`quartos[${i}][reserva_id]`, '0');
+          });
+          const disp = await post('/sistema/reserva/disponibilidade-uh', dispBody,
+            'application/x-www-form-urlencoded; charset=UTF-8');
+          if (!disp.data || disp.data.isValid !== true) return {handled:false, code:'api_disponibilidade'};
+          const fd = new FormData();
+          fd.append('reserva', JSON.stringify(modelo));
+          const ver = await post('/sistema/reserva/verifica-quarto', fd);
+          if (!ver.data || ver.data.status !== true) return {handled:false, code:'api_verifica'};
+          if (req.mode === 'probe') {
+            return {handled:true, ok:true, stage:'review', code:'verified_without_save',
+                    rooms: selected.map(s=>s.numero)};
+          }
+          // 4) save: exactly one attempt, never retried.
+          const fd2 = new FormData();
+          fd2.append('reserva', JSON.stringify(modelo));
+          const saved = await post(vueReserva.urlSave || '/sistema/reserva/save', fd2);
+          if (!saved.data || saved.data.status !== true || !saved.data.codigo) {
+            return {handled:true, ok:false, stage:'save', code:'save_not_confirmed'};
+          }
+          return {handled:true, ok:true, stage:'completion', code:'saved',
+                  reference: String(saved.data.codigo), rooms: selected.map(s=>s.numero)};
+        }""", {'cpf': r['cpf'], 'checkin': r['checkin'], 'checkout': r['checkout'],
+               'categories': r['categories'],
+               'allowed_rooms': r.get('allowed_rooms') or [[] for _ in r['categories']],
+               'mode': r['mode']})
+        if not result or not result.get('handled'):
+            return False
+        self.result = {k: v for k, v in result.items() if k != 'handled'}
+        self.stage = self.result.get('stage', 'api_reservation')
+        return True
+
 
     def read_panel(self, page):
         """Read-only: UH panel grid. Status comes from the Font Awesome glyph
