@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.29.0
+    VERSION: 0.30.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Pré-reserva no Bitz agora vai por requisição direta (pessoa, quartos, disponibilidade, verificação e salvar), com o wizard de cliques só de reserva se algo falhar antes de salvar.
+          Áudio do hóspede agora é transcrito e atendido como texto; aviso de atendimento humano leva resumo da conversa; comando funil mostra os contatos por etapa.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
