@@ -27,6 +27,7 @@ const (
 )
 
 type Config struct {
+	Activated     int64    `json:"activated,omitempty"`
 	Epoch         int64    `json:"epoch"`
 	Mode          Mode     `json:"mode"`
 	Allowlist     []string `json:"allowlist"`
@@ -84,12 +85,13 @@ type QuoteReply struct {
 type QuoteFunc func(context.Context, string, string, string) (QuoteReply, error)
 
 type Service struct {
-	assistantMu sync.RWMutex
-	assistant   AssistantFunc
-	configLock  sync.Mutex
-	db          *sql.DB
-	quote       QuoteFunc
-	locks       [64]sync.Mutex
+	BeforeActivation func(context.Context, string, time.Time) error
+	assistantMu      sync.RWMutex
+	assistant        AssistantFunc
+	configLock       sync.Mutex
+	db               *sql.DB
+	quote            QuoteFunc
+	locks            [64]sync.Mutex
 }
 
 type PipelineContact struct {
@@ -140,7 +142,9 @@ func New(ctx context.Context, db *sql.DB, quote QuoteFunc) (*Service, error) {
 	if db == nil || quote == nil {
 		return nil, errors.New("banco e fluxo de orçamento são obrigatórios")
 	}
-	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS commercial_config (
+	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS guest_ownership (
+ account TEXT NOT NULL, contact TEXT NOT NULL, reason TEXT NOT NULL, changed INTEGER NOT NULL, PRIMARY KEY(account,contact));
+ CREATE TABLE IF NOT EXISTS commercial_config (
 	 account TEXT PRIMARY KEY, config TEXT NOT NULL);
 	 CREATE TABLE IF NOT EXISTS commercial_contacts (
 	 account TEXT NOT NULL, contact TEXT NOT NULL, state TEXT NOT NULL,
@@ -265,6 +269,16 @@ func (s *Service) Configure(ctx context.Context, account string, config Config) 
 	previous, err := s.Configuration(ctx, account)
 	if err != nil {
 		return err
+	}
+	config.Activated = previous.Activated
+	if config.Mode != Disabled && (previous.Mode != config.Mode || previous.Activated == 0) {
+		now := time.Now()
+		if s.BeforeActivation != nil {
+			if err := s.BeforeActivation(ctx, account, now); err != nil {
+				return err
+			}
+		}
+		config.Activated = now.Unix()
 	}
 	config.Epoch = previous.Epoch + 1
 	data, err := json.Marshal(config)
@@ -402,12 +416,18 @@ func (s *Service) Resume(ctx context.Context, account, contact string) error {
 	st.Plan = nil
 	st.SelectedRooms = nil
 	st.AwaitingProof = false
-	return s.save(ctx, Input{Account: account, Contact: contact}, st)
+	if err := s.save(ctx, Input{Account: account, Contact: contact}, st); err != nil {
+		return err
+	}
+	return s.SetOwner(ctx, account, contact, "")
 }
 
 // Pause hands this contact to a human without discarding the quote already collected.
 func (s *Service) Pause(ctx context.Context, account, contact string) error {
 	if err := validIdentity(account, contact); err != nil {
+		return err
+	}
+	if err := s.SetOwner(ctx, account, contact, "human"); err != nil {
 		return err
 	}
 	unlock := s.lock(account, contact)

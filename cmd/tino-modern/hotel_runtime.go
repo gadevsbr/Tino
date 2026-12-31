@@ -1,9 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -62,7 +62,7 @@ type hotelRuntime struct {
 	onRoomDone func(context.Context, int, string, string) (string, error)
 }
 
-func openHotelRuntime(parent context.Context, dataDir, version string, settings capability.Settings, clients map[string]*whatsmeow.Client, registry *accounts.Registry, markUnread func(context.Context, string) error) (*hotelRuntime, error) {
+func openHotelRuntime(parent context.Context, dataDir, version string, settings capability.Settings, clients map[string]*whatsmeow.Client, registry *accounts.Registry, guards map[string]*assistwa.Protection, markUnread func(context.Context, string) error) (*hotelRuntime, error) {
 	location, err := time.LoadLocation("America/Sao_Paulo")
 	if err != nil {
 		location = time.Local
@@ -114,7 +114,7 @@ func openHotelRuntime(parent context.Context, dataDir, version string, settings 
 		if client == nil {
 			continue
 		}
-		svc, err := assistwa.NewWithClient(parent, cfg, db, application, client)
+		svc, err := assistwa.NewWithClient(parent, cfg, db, application, client, guards[account.ID])
 		if err != nil {
 			_ = db.Close()
 			return nil, err
@@ -158,6 +158,14 @@ func openHotelRuntime(parent context.Context, dataDir, version string, settings 
 		service.Close()
 		_ = db.Close()
 		return nil, err
+	}
+	commercialService.BeforeActivation = func(ctx context.Context, account string, at time.Time) error {
+		for _, svc := range services {
+			if err := svc.Activate(ctx, account, at); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	runtime := &hotelRuntime{db: db, service: service, services: services, cancel: cancel, dataDir: operationsDir, zone: location, rooms: roomRepo, cash: cashRepo, advances: advanceRepo, extratos: extratos.NewRepository(db), reports: reports.New(location), commercial: commercialService, catalog: catalogRepo, backup: backup.New(db, operationsDir, cfg.BackupRetentionDays, location), bitz: bitz.NewStore(filepath.Join(operationsDir, "bitz-config.json")), panel: controlpanel.NewStore(filepath.Join(dataDir, "control-panel.json")), version: version, client: clients[accounts.Operacao]}
 	go runtime.runControlPanel(ctx)

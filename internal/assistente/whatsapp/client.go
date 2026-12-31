@@ -44,6 +44,7 @@ import (
 )
 
 type Service struct {
+	guard            *Protection
 	client           *whatsmeow.Client
 	store            *sqlstore.Container
 	domainDB         *sql.DB
@@ -173,7 +174,7 @@ func New(ctx context.Context, cfg config.Config, domainDB *sql.DB, application *
 
 // NewWithClient attaches the complete operational bot to an existing
 // whatsmeow client. The caller owns the client and its session store.
-func NewWithClient(ctx context.Context, cfg config.Config, domainDB *sql.DB, application *app.App, client *whatsmeow.Client) (*Service, error) {
+func NewWithClient(ctx context.Context, cfg config.Config, domainDB *sql.DB, application *app.App, client *whatsmeow.Client, guards ...*Protection) (*Service, error) {
 	if client == nil {
 		return nil, errors.New("whatsapp client is required")
 	}
@@ -190,6 +191,10 @@ func NewWithClient(ctx context.Context, cfg config.Config, domainDB *sql.DB, app
 	}
 	application.EnableOperations(s.runBackup, s.backupStatus, s.health)
 	application.EnableMessaging(s.auth.Add, s.listGroups, s.sendReportsTo)
+	if len(guards) > 0 {
+		s.guard = guards[0]
+		s.commercial.BeforeActivation = s.Activate
+	}
 	s.handlerID = client.AddEventHandler(s.onEvent)
 	return s, nil
 }
@@ -265,6 +270,7 @@ func (s *Service) AuthorizeExported(ctx context.Context, number, name string) (b
 func (s *Service) ListGroupsExported(ctx context.Context) ([]app.GroupOption, error) {
 	return s.listGroups(ctx)
 }
+
 // SendGroupText sends a plain notice to a WhatsApp group (housekeepers).
 func (s *Service) SendGroupText(ctx context.Context, groupJID, body string) error {
 	jid, err := types.ParseJID(strings.TrimSpace(groupJID))
@@ -455,6 +461,7 @@ func financeText(text string) bool {
 }
 
 func (s *Service) onEvent(raw any) {
+	s.syncProtection(raw)
 	switch raw.(type) {
 	case *events.Connected:
 		slog.Info("whatsapp connected")
@@ -462,6 +469,25 @@ func (s *Service) onEvent(raw any) {
 		slog.Warn("whatsapp disconnected")
 	}
 	evt, ok := raw.(*events.Message)
+	if ok && s.manualCandidate(evt) {
+		ctx := context.Background()
+		var count int
+		err := s.domainDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM whatsapp_transport_sent WHERE account=? AND message_id=?", s.accountJID(), evt.Info.ID).Scan(&count)
+		if err != nil {
+			s.guard.Failed.Store(true)
+			return
+		}
+		if count == 0 {
+			jid := evt.Info.Chat
+			if evt.Info.RecipientAlt.Server == types.DefaultUserServer {
+				jid = evt.Info.RecipientAlt
+			}
+			if err := s.SetHuman(ctx, jid, true); err != nil {
+				s.guard.Failed.Store(true)
+			}
+		}
+		return
+	}
 	if !ok || !processableMessage(evt) {
 		return
 	}
@@ -510,9 +536,19 @@ func (s *Service) onEvent(raw any) {
 	}
 	// Each guest has an independent FIFO. Operator actions remain serialized per
 	// account, so a busy conversation never blocks unrelated guests.
+	ctx := context.Background()
+	if !operator {
+		var accepted bool
+		ctx, accepted = s.protectGuest(ctx, account, contact, evt.Info.Timestamp)
+		if !accepted {
+			return
+		}
+	}
 	queueKey := transportQueueKey(account, contact, operator)
 	s.queue.Enqueue(queueKey, func() {
-		ctx := context.Background()
+		if !allowedSend(ctx) {
+			return
+		}
 		claimed, err := database.ClaimMessage(ctx, s.domainDB, transportMessageKey(account, contact, string(evt.Info.ID)), contact)
 		if err != nil {
 			slog.Error("claim message", "error", err)
@@ -897,6 +933,9 @@ func (s *Service) ShareReport(ctx context.Context, kind string, to types.JID, fr
 }
 
 func (s *Service) sendMessage(ctx context.Context, to types.JID, message *waE2E.Message) (whatsmeow.SendResponse, error) {
+	if !allowedSend(ctx) {
+		return whatsmeow.SendResponse{}, context.Canceled
+	}
 	if to.Server == types.GroupServer && ctx.Value(groupReportKey{}) != true {
 		return whatsmeow.SendResponse{}, errors.New("envio para grupo bloqueado: somente relatórios de quartos e caixa")
 	}
@@ -907,6 +946,9 @@ func (s *Service) sendMessage(ctx context.Context, to types.JID, message *waE2E.
 	key := string(id)
 	if _, err := s.domainDB.ExecContext(ctx, `INSERT OR IGNORE INTO whatsapp_transport_sent(account,message_id) VALUES (?,?)`, s.accountJID(), key); err != nil {
 		return whatsmeow.SendResponse{}, err
+	}
+	if !allowedSend(ctx) {
+		return whatsmeow.SendResponse{}, context.Canceled
 	}
 	s.sent.Store(key, struct{}{})
 	resp, err := s.client.SendMessage(ctx, to, message, whatsmeow.SendRequestExtra{ID: id})
@@ -1038,7 +1080,9 @@ func (s *Service) SetPanelRefresh(fn func(context.Context) error) { s.panelRefre
 func (s *Service) SetScenarioDiff(fn func(context.Context) (string, error)) { s.scenarioDiff = fn }
 
 // SetCashSheet wires the /caixa command (whole-cash sheet PDF).
-func (s *Service) SetCashSheet(fn func(context.Context, string) ([]string, [][]byte, string, error)) { s.cashSheet = fn }
+func (s *Service) SetCashSheet(fn func(context.Context, string) ([]string, [][]byte, string, error)) {
+	s.cashSheet = fn
+}
 
 func (s *Service) sendReport(ctx context.Context, to types.JID) error {
 	ctx = context.WithValue(ctx, groupReportKey{}, true)

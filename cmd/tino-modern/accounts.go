@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/base64"
 	"fmt"
+	"github.com/gadevsbr/tino/internal/accounts"
+	"time"
 
 	"github.com/gadevsbr/tino/internal/session"
 	"github.com/skip2/go-qrcode"
@@ -146,6 +148,9 @@ func (a *App) SetAccountEnabled(id string, enabled bool) error {
 		return err
 	}
 	if !enabled {
+		if p := a.guards[id]; p != nil {
+			p.Online.Store(0)
+		}
 		if mgr, err := a.managerFor(id); err == nil {
 			mgr.Client.Disconnect()
 		}
@@ -155,6 +160,19 @@ func (a *App) SetAccountEnabled(id string, enabled bool) error {
 }
 
 func (a *App) SetAccountPermission(id, capability string, allowed bool) error {
+	if allowed && (capability == accounts.CapGuestService || capability == accounts.CapAnswerUnknown) {
+		r, done, err := a.operationalRuntime()
+		if err != nil {
+			return err
+		}
+		if svc := r.services[id]; svc != nil && a.mgrs[id].Client.Store.ID != nil {
+			_, err = svc.Snapshot(a.ctx, time.Now(), true)
+		}
+		done()
+		if err != nil {
+			return err
+		}
+	}
 	if err := a.accounts.SetPermission(id, capability, allowed, "ui"); err != nil {
 		return err
 	}

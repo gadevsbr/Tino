@@ -16,3 +16,15 @@
 @media(max-width:1150px){.wa-workspace{grid-template-columns:310px minmax(0,1fr)}.wa-message-scroll{padding-left:24px;padding-right:24px}.wa-live{display:none}}
 .wa-media-image,.wa-media-video{display:block;width:min(330px,100%);max-height:360px;object-fit:contain;border-radius:8px;margin-bottom:6px;background:#111}.wa-media-audio{display:block;width:min(320px,100%);margin:4px 0 7px}.wa-media-file{display:flex;align-items:center;gap:10px;min-width:230px;padding:10px;border-radius:8px;background:rgba(0,0,0,.06);color:inherit;text-decoration:none;margin-bottom:6px}.wa-media-file>svg{width:30px;height:30px;flex:none}.wa-media-file>svg:last-child{width:18px;height:18px;margin-left:auto}.wa-media-file span{display:flex;flex-direction:column;min-width:0}.wa-media-file b,.wa-media-file small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wa-media-file small{opacity:.68}
 @media(prefers-reduced-motion:reduce){.wa-typing i,.wa-message-scroll{animation:none!important;scroll-behavior:auto!important}}
+
+.chat-owner{color:#516274;font-weight:600}
+.chat-owner[data-state="IA atendendo"]{color:#087060}
+.chat-owner[data-state="Aguardando recepção"]{color:#aa3434}
+.chat-owner[data-state="Atendimento humano"]{color:#24589a}
+.chat-owner[data-state="Protegido por histórico"]{color:#925712}
+.owner-actions{display:flex;gap:5px;flex-wrap:wrap}
+.owner-actions button{border:1px solid #cad8db;border-radius:8px;background:white;color:#165f57;font-weight:600;font-size:11px;cursor:pointer;padding:7px 9px}
+.owner-actions button:disabled{opacity:.5;cursor:default}
+.protection-preview{padding:14px;background:#edf8f6;border-radius:12px}
+.protection-preview button{margin-top:8px}
+@media(max-width:1100px){.wa-chat-head:has(.owner-actions){flex-wrap:wrap;height:auto}.owner-actions{order:5;flex-basis:100%}}

@@ -36,7 +36,7 @@ project-memory/     decisões e evidências curtas
 
 ```powershell
 go test ./...
-.\scripts\build.ps1 -Version 0.31.3
+.\scripts\build.ps1 -Version 0.31.4
 .\dist\Tino.exe
 
 # CLI auxiliar
@@ -147,3 +147,11 @@ O desktop permanece como autoridade operacional e abre apenas conexões HTTPS de
 A ponte consulta comandos a cada cinco segundos, mas o D1 só recebe o snapshot quando contatos ou falhas realmente mudam. Em repouso, apenas um heartbeat por minuto é gravado; o painel considera a instalação online por 90 segundos para cobrir esse intervalo sem regravar contatos.
 
 Infraestrutura: frontend React em `web/tino-control`, API Worker e migrações D1 em `workers/tino-control-api`. Segredos são configurados com `wrangler secret put` e nunca pertencem ao repositório.
+
+### Proteção do atendimento comercial (v0.31.4)
+
+Ao mudar para Público, confira a prévia por conta e clique em **Ativar comercial com proteção**. O Tino considera o histórico disponível no dispositivo, a data de São Paulo, os envios das últimas 24 horas e as conversas pendentes. A prévia conta cada conversa em uma única categoria. A proteção também vale na ativação por comando.
+
+Em **Conversas**, use **Assumir atendimento** para interromper a IA naquela conversa. Mensagens manuais detectadas no celular, no WhatsApp Web ou na tela Conversas também interrompem as próximas respostas. Mensagens já entregues ao WhatsApp não podem ser canceladas. A proteção permanece após a meia-noite e ao reiniciar.
+
+Use **Liberar para IA** quando a recepção terminar. Isso encerra o orçamento em andamento e permite atender novas mensagens com o comercial ativo. O Tino não responde retroativamente. Se a sincronização ainda estiver em andamento, aguarde antes de liberar. O histórico não sincronizado no dispositivo pode exigir intervenção manual.

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gadevsbr/tino/internal/accounts"
+	assistwa "github.com/gadevsbr/tino/internal/assistente/whatsapp"
 	"github.com/gadevsbr/tino/internal/audit"
 	"github.com/gadevsbr/tino/internal/batch"
 	"github.com/gadevsbr/tino/internal/capability"
@@ -29,6 +30,7 @@ import (
 )
 
 type App struct {
+	guards       map[string]*assistwa.Protection
 	ctx          context.Context
 	cfg          config.Config
 	mgr          *session.Manager
@@ -59,6 +61,7 @@ type StatusDTO struct {
 }
 
 type ConversationDTO struct {
+	Ownership                      string
 	JID, Name, LastMessage, LastAt string
 	Unread                         int
 }
@@ -90,8 +93,10 @@ func NewApp(cfg config.Config, mgrs map[string]*session.Manager, registry *accou
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.eventsReady = true
+	a.guards = map[string]*assistwa.Protection{}
 	for id, mgr := range a.mgrs {
 		accountID := id
+		a.guards[id] = &assistwa.Protection{ID: id, Store: a.chats}
 		mgr.Client.AddEventHandler(func(raw any) { a.handleEventAccount(accountID, raw) })
 	}
 	if err := a.restartHotelRuntime(); err != nil {
@@ -239,10 +244,16 @@ func (a *App) ListChatsAccount(accountID, search string) ([]ConversationDTO, err
 	if err != nil {
 		return nil, err
 	}
+	r, done, _ := a.operationalRuntime()
+	defer done()
 	out := make([]ConversationDTO, 0, len(items))
 	for _, c := range items {
 		name := c.Name
+		ownership := ""
 		if jid, parseErr := types.ParseJID(c.JID); parseErr == nil && jid.Server != types.GroupServer {
+			if r != nil && r.services[accountID] != nil {
+				ownership = r.services[accountID].StatusFor(a.ctx, jid)
+			}
 			if contact, contactErr := mgr.Client.Store.Contacts.GetContact(a.ctx, jid); contactErr == nil && contact.Found {
 				for _, candidate := range []string{contact.BusinessName, contact.FullName, contact.PushName, contact.FirstName} {
 					if strings.TrimSpace(candidate) != "" {
@@ -255,7 +266,7 @@ func (a *App) ListChatsAccount(accountID, search string) ([]ConversationDTO, err
 		if name == "" {
 			name = c.JID
 		}
-		out = append(out, ConversationDTO{JID: c.JID, Name: name, LastMessage: c.LastMessage, LastAt: c.LastAt.Format(time.RFC3339), Unread: c.Unread})
+		out = append(out, ConversationDTO{Ownership: ownership, JID: c.JID, Name: name, LastMessage: c.LastMessage, LastAt: c.LastAt.Format(time.RFC3339), Unread: c.Unread})
 	}
 	return out, nil
 }
@@ -314,6 +325,9 @@ func (a *App) SendMessageAccount(accountID, jidRaw, text string) error {
 	if text == "" {
 		return errors.New("a mensagem está vazia")
 	}
+	if err := a.SetChatHuman(accountID, jidRaw, true); err != nil {
+		return err
+	}
 	resp, err := mgr.Client.SendMessage(a.ctx, jid, &waE2E.Message{Conversation: proto.String(text)})
 	if err != nil {
 		return err
@@ -327,8 +341,17 @@ func (a *App) SendMessageAccount(accountID, jidRaw, text string) error {
 }
 
 func (a *App) SendAttachment(jidRaw, caption string) error {
-	if err := a.ensureConnected(); err != nil {
+	return a.SendAttachmentAccount(accounts.Operacao, jidRaw, caption)
+}
+func (a *App) SendAttachmentAccount(accountID, jidRaw, caption string) error {
+	mgr, err := a.managerFor(accountID)
+	if err != nil {
 		return err
+	}
+	if !mgr.Client.IsLoggedIn() {
+		if err := mgr.ConnectWithQR(a.ctx, false, nil); err != nil {
+			return err
+		}
 	}
 	jid, err := types.ParseJID(jidRaw)
 	if err != nil {
@@ -363,7 +386,7 @@ func (a *App) SendAttachment(jidRaw, caption string) error {
 	if strings.HasPrefix(mimeType, "audio/") {
 		mediaKind = whatsmeow.MediaAudio
 	}
-	uploaded, err := a.mgr.Client.Upload(a.ctx, data, mediaKind)
+	uploaded, err := mgr.Client.Upload(a.ctx, data, mediaKind)
 	if err != nil {
 		return err
 	}
@@ -380,12 +403,15 @@ func (a *App) SendAttachment(jidRaw, caption string) error {
 	default:
 		msg.DocumentMessage = &waE2E.DocumentMessage{URL: proto.String(uploaded.URL), DirectPath: proto.String(uploaded.DirectPath), MediaKey: uploaded.MediaKey, FileEncSHA256: uploaded.FileEncSHA256, FileSHA256: uploaded.FileSHA256, FileLength: proto.Uint64(uploaded.FileLength), Mimetype: proto.String(mimeType), FileName: proto.String(name), Title: proto.String(name), Caption: proto.String(caption)}
 	}
-	resp, err := a.mgr.Client.SendMessage(a.ctx, jid, msg)
+	if err := a.SetChatHuman(accountID, jidRaw, true); err != nil {
+		return err
+	}
+	resp, err := mgr.Client.SendMessage(a.ctx, jid, msg)
 	if err != nil {
 		return err
 	}
 	evt := &events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: jid, IsFromMe: true}, ID: resp.ID, Timestamp: time.Now()}, Message: msg}
-	if err = a.chats.SaveEvent(a.ctx, evt, false); err != nil {
+	if err = a.chats.SaveEventAccount(a.ctx, accountID, evt, false); err != nil {
 		return err
 	}
 	stored, err := a.persistMedia(string(resp.ID), filepath.Ext(name), data)
@@ -617,7 +643,7 @@ func (a *App) restartHotelRuntime() error {
 	for id, mgr := range a.mgrs {
 		clients[id] = mgr.Client
 	}
-	runtime, err := openHotelRuntime(a.ctx, a.cfg.DataDir, a.version, settings, clients, a.accounts, func(ctx context.Context, jid string) error {
+	runtime, err := openHotelRuntime(a.ctx, a.cfg.DataDir, a.version, settings, clients, a.accounts, a.guards, func(ctx context.Context, jid string) error {
 		if err := a.chats.MarkUnread(ctx, jid); err != nil {
 			return err
 		}
@@ -722,7 +748,9 @@ func (a *App) handleEventAccount(accountID string, raw any) {
 	case *events.ChatPresence:
 		wailsRuntime.EventsEmit(a.ctx, "chats:presence", map[string]string{"jid": evt.Chat.String(), "state": string(evt.State), "media": string(evt.Media)})
 	case *events.HistorySync:
-		go a.importHistory(evt)
+		guard := a.guards[accountID]
+		guard.Importing.Add(1)
+		go func() { defer guard.Importing.Add(-1); a.importHistory(accountID, evt) }()
 	case *events.Connected:
 		a.emitStatus()
 	case *events.Disconnected:
@@ -736,7 +764,7 @@ func (a *App) handleEventAccount(accountID string, raw any) {
 	}
 }
 
-func (a *App) importHistory(evt *events.HistorySync) {
+func (a *App) importHistory(accountID string, evt *events.HistorySync) {
 	if evt == nil || evt.Data == nil {
 		return
 	}
@@ -751,17 +779,60 @@ func (a *App) importHistory(evt *events.HistorySync) {
 			name = strings.TrimSpace(conv.GetName())
 		}
 		for _, item := range conv.GetMessages() {
-			parsed, err := a.mgr.Client.ParseWebMessage(jid, item.GetMessage())
+			parsed, err := a.mgrs[accountID].Client.ParseWebMessage(jid, item.GetMessage())
 			if err != nil {
 				continue
 			}
 			parsed.UnwrapRaw()
-			if a.chats.SaveEvent(context.Background(), parsed, false) == nil {
+			if a.chats.SaveEventAccount(context.Background(), accountID, parsed, false) == nil {
 				count++
+			} else {
+				a.guards[accountID].Failed.Store(true)
 			}
 		}
-		_ = a.chats.UpdateName(context.Background(), jid.String(), name)
+		_ = a.chats.UpdateNameAccount(context.Background(), accountID, jid.String(), name)
 	}
 	a.emitActivity("Sincronização", fmt.Sprintf("%d mensagens processadas", count), "success")
 	wailsRuntime.EventsEmit(a.ctx, "chats:changed")
+}
+
+func (a *App) SetChatHuman(accountID, jidRaw string, human bool) error {
+	jid, err := types.ParseJID(jidRaw)
+	if err != nil {
+		return err
+	}
+	r, done, err := a.operationalRuntime()
+	if err != nil {
+		return err
+	}
+	defer done()
+	svc := r.services[accountID]
+	if svc == nil {
+		return errors.New("conta indisponível")
+	}
+	return svc.SetHuman(a.ctx, jid, human)
+}
+
+func (a *App) ProtectionPreview() (string, error) {
+	r, done, err := a.operationalRuntime()
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	summary := ""
+	for _, account := range a.accounts.List() {
+		svc := r.services[account.ID]
+		if svc == nil || !account.Enabled || !account.Can(accounts.CapGuestService) {
+			continue
+		}
+		n, err := svc.Snapshot(a.ctx, time.Now(), false)
+		if err != nil {
+			return "", err
+		}
+		summary += fmt.Sprintf("%s • %d com mensagens pendentes, %d outras com atividade hoje e %d com envio anterior nas últimas 24 h.\n", account.Label, n.Pending, n.Today, n.Recent)
+		if !a.guards[account.ID].Ready() {
+			summary += "Aguardando sincronização do WhatsApp.\n"
+		}
+	}
+	return summary, nil
 }

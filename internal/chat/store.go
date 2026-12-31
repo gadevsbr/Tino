@@ -193,11 +193,14 @@ func (s *Store) MarkUnread(ctx context.Context, jid string) error {
 }
 
 func (s *Store) UpdateName(ctx context.Context, jid, name string) error {
+	return s.UpdateNameAccount(ctx, "operacao", jid, name)
+}
+func (s *Store) UpdateNameAccount(ctx context.Context, account, jid, name string) error {
 	name = strings.TrimSpace(name)
 	if jid == "" || name == "" {
 		return nil
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE chats SET name=? WHERE jid=?`, name, jid)
+	_, err := s.db.ExecContext(ctx, `UPDATE chats SET name=? WHERE jid=? AND account_id=?`, name, jid, account)
 	return err
 }
 
@@ -280,4 +283,29 @@ func mediaLabel(kind, name string) string {
 	default:
 		return "[mensagem não textual]"
 	}
+}
+
+// ProtectionHistory reads metadata only, including conversations older than
+// the visible list when they still have pending messages.
+type ProtectionRow struct {
+	JID            string
+	Last, Outgoing int64
+	Pending        bool
+}
+
+func (s *Store) ProtectionHistory(ctx context.Context, account string, since int64) ([]ProtectionRow, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.jid,c.last_at,COALESCE((SELECT MAX(m.timestamp) FROM chat_messages m WHERE m.account_id=c.account_id AND m.chat_jid=c.jid AND m.from_me=1 AND m.timestamp>=?),0),c.unread>0 FROM chats c WHERE c.account_id=? AND (c.last_at>=? OR c.unread>0)`, since, account, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []ProtectionRow
+	for rows.Next() {
+		var row ProtectionRow
+		if err := rows.Scan(&row.JID, &row.Last, &row.Outgoing, &row.Pending); err != nil {
+			return nil, err
+		}
+		result = append(result, row)
+	}
+	return result, rows.Err()
 }
