@@ -267,3 +267,12 @@ func (s *Service) manualCandidate(evt *events.Message) bool {
 	}
 	return m.GetSenderKeyDistributionMessage() == nil || m.GetConversation() != "" || m.GetExtendedTextMessage() != nil || m.GetImageMessage() != nil || m.GetAudioMessage() != nil || m.GetDocumentMessage() != nil || m.GetVideoMessage() != nil
 }
+
+// Learning is opt-in and excludes operators, self chats and unresolved identities.
+func (s *Service) CanLearn(ctx context.Context, jid types.JID) bool {
+	if !individualJID(jid) || isSelfChat(s.client.Store.ID, s.client.Store.LID, jid, true) {
+		return false
+	}
+	phone := s.resolvePhone(ctx, jid, types.EmptyJID)
+	return phone != "" && s.client.Store.ID != nil && phone != s.client.Store.ID.User && !s.auth.Allowed(phone)
+}

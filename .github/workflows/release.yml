@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.31.7
+    VERSION: 0.32.0
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Perguntas de chegada e saída em português e negrito. Aceita as duas datas juntas, inclusive com barra extra, e confirma o período antes de pedir os quartos.
+          Central de Aprendizado no menu lateral. Selecione conversas autorizadas da conta Comercial e analise até 90 dias de mensagens locais. Revise, edite e aprove respostas antes do uso. Observação e uso automático começam desligados.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@

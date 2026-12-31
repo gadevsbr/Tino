@@ -36,7 +36,7 @@ project-memory/     decisões e evidências curtas
 
 ```powershell
 go test ./...
-.\scripts\build.ps1 -Version 0.31.7
+.\scripts\build.ps1 -Version 0.32.0
 .\dist\Tino.exe
 
 # CLI auxiliar
@@ -163,3 +163,13 @@ Antes de consultar a disponibilidade ou encaminhar um grupo, o Tino mostra as da
 O resumo atualizado exige nova confirmação. **Voltar** abandona a edição que ainda aguarda dados. Ao diminuir o número de quartos, permanecem os primeiros quartos da lista. Ao aumentar, o Tino pergunta a ocupação dos novos quartos. Acima de seis quartos o fluxo usa totais do grupo. Ao voltar de grupo para quartos individuais, será preciso redistribuir os hóspedes.
 
 Antes da etapa de pagamento, **corrigir** também permite revisar uma proposta já enviada. As opções anteriores são descartadas e uma nova consulta depende de confirmação. Se faltar o resultado de algum quarto, não há seleção parcial. É possível tentar novamente, alterar as datas ou falar com a recepção.
+
+## Central de Aprendizado
+
+No menu **Aprendizado → Conversas e histórico**, selecione somente conversas privadas da conta Comercial que você tem autorização para analisar. A seleção e os dois controles são independentes. A observação e o uso automático começam desligados. Salve as preferências antes de analisar.
+
+- **Analisar histórico** usa 7, 30, 60 ou 90 dias corridos dos textos já sincronizados no computador. Não recupera mensagens ausentes. O processamento local busca uma pergunta com “?” seguida de uma resposta de texto da recepção em até 30 minutos. Exclui grupos, operadores reconhecidos, anexos e respostas identificadas no registro local de envios do robô. Outros dispositivos ou automações sem registro local podem gerar sugestões incorretas.
+- **Observar novas respostas** verifica as conversas selecionadas a cada 45 segundos com o aplicativo aberto, mesmo com o modo Público desligado. Para períodos em que o aplicativo ficou fechado, use o histórico.
+- **Para revisar** recebe propostas classificadas por assunto, sem duplicatas idênticas. Remova nomes e referências pessoais. A filtragem automática é limitada. Não aprove exceções, valores, disponibilidade ou informações privadas. Textos com números, links e termos financeiros são bloqueados. Cadastre perguntas gerais com “?” e respostas de até 420 caracteres.
+- **Aprovadas** permite editar, retirar de uso ou excluir. A exclusão remove os textos da central e mantém uma impressão digital para não sugerir novamente o mesmo par. O histórico original do WhatsApp permanece. Pendências com mais de 90 dias são limpas ao consultar a central. O registro mostra as 100 decisões mais recentes com o usuário do Windows. Restrinja o acesso ao computador e aos arquivos locais.
+- **Usar respostas aprovadas** habilita a consulta durante o atendimento comercial, respeitando as pausas humanas. Correspondências exatas são locais. Para perguntas semelhantes, a seleção envia apenas termos de um vocabulário controlado ao Cloudflare, com Groq como alternativa configurada. A IA escolhe um índice entre até oito perguntas candidatas. O Tino usa o texto aprovado, sem reescrita. Sem correspondência, continua o fluxo normal e suas integrações já configuradas. Isso não altera os pesos dos modelos.

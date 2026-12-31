@@ -70,3 +70,33 @@ func TestStoreIgnoresGroupsStatusChannelsAndProtocolMessages(t *testing.T) {
 		t.Fatalf("fontes internas foram listadas: %#v err=%v", chats, err)
 	}
 }
+
+func TestLearningPairs(t *testing.T) {
+	ctx := context.Background()
+	s, e := Open(filepath.Join(t.TempDir(), "chats.db"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	jid := "5511@s.whatsapp.net"
+	for i, body := range []string{"Tem piscina?", "Sim, temos.", "Tem academia?", "Foto", "Sim, temos."} {
+		media := ""
+		if i == 3 {
+			media = "image"
+		}
+		_, e = s.db.Exec("INSERT INTO chat_messages(id,account_id,chat_jid,sender_jid,body,timestamp,from_me,media_type) VALUES(?,?,?,?,?,?,?,?)", "comercial:"+body+string(rune('a'+i)), "comercial", jid, jid, body, 100+i, i == 1 || i == 4, media)
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, tc := range []struct {
+		account string
+		start   int64
+		want    int
+	}{{"comercial", 100, 1}, {"comercial", 101, 0}, {"operacao", 100, 0}} {
+		pairs, e := s.LearningPairs(ctx, tc.account, jid, tc.start, 200)
+		if e != nil || len(pairs) != tc.want {
+			t.Fatal(e, pairs)
+		}
+	}
+}

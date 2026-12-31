@@ -145,7 +145,7 @@ func New(ctx context.Context, db *sql.DB, quote QuoteFunc) (*Service, error) {
 	if db == nil || quote == nil {
 		return nil, errors.New("banco e fluxo de orçamento são obrigatórios")
 	}
-	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS guest_ownership (
+	_, err := db.ExecContext(ctx, learningSchema+`CREATE TABLE IF NOT EXISTS guest_ownership (
  account TEXT NOT NULL, contact TEXT NOT NULL, reason TEXT NOT NULL, changed INTEGER NOT NULL, PRIMARY KEY(account,contact));
  CREATE TABLE IF NOT EXISTS commercial_config (
 	 account TEXT PRIMARY KEY, config TEXT NOT NULL);
@@ -622,6 +622,18 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	}
 	text := strings.ToLower(strings.TrimSpace(in.Text))
 	guestMessage := in.Text
+	if !st.Paused && !in.Audio && !st.AwaitingProof && !WantsCorrection(text) && !strings.HasPrefix(text, "orçamento") && (!idle || st.LastPrompt == "") {
+		if answer := s.learned(ctx, in.Account, guestMessage, s.trackedAssistant(in.Account, in.Contact)); answer != "" {
+			if st.QuoteActive && st.LastPrompt != "" {
+				answer += "\n\n" + st.LastPrompt
+			}
+			if idle {
+				st = state{LastSeen: in.Now, ConfigEpoch: config.Epoch, AwaitingChoice: true}
+				answer += "\n\n" + menu
+			}
+			return Reply{Handled: true, Text: answer}, s.save(ctx, in, st)
+		}
+	}
 	if !idle && !st.Paused && !in.Audio && !st.AwaitingProof && (st.QuoteActive || st.Plan != nil) {
 		currentPlan := st.Plan
 		if in.Now.Sub(st.QuotedAt) >= 24*time.Hour {

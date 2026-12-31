@@ -16,6 +16,11 @@ test('Conversas abre sem seleção nas duas contas', async () => {
     }]
   })
   try {
+    const {default:Learning,Sources}=await server.ssrLoadModule('/src/Learning.jsx')
+    assert.match(renderToStaticMarkup(React.createElement(Learning)),/Central de Aprendizado/)
+    const sources=renderToStaticMarkup(React.createElement(Sources,{data:{Config:{Chats:null},Contacts:null}}))
+    assert.match(sources,/90 dias/)
+    assert.match(sources,/Nenhum atendimento elegível/)
     const {ChatWorkspace}=await server.ssrLoadModule('/src/App.jsx')
     for(const authenticated of [false,true]){
       const html=renderToStaticMarkup(React.createElement(ChatWorkspace,{accounts:[{id:'comercial',authenticated}]}))

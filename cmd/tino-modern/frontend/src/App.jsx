@@ -20,12 +20,14 @@ import { EventsOn } from '../wailsjs/runtime/runtime'
 import { normalizeCapabilities } from './capabilities'
 import AssistantOps,{BitzSettings} from './AssistantOps'
 import Bills from './Bills'
+import Learning from './Learning'
 
 const nav = [
   ['conversations', 'Conversas', MessageCircle],
   ['contacts', 'Base e notificações', Users],
   ['operations', 'Operação financeira', WalletCards],
   ['assistant', 'Gestão Assistente', Building2],
+  ['learning', 'Aprendizado', Sparkles],
   ['bitz', 'Integração Bitz', KeyRound],
   ['flow', 'Flow Builder', GitBranch],
   ['capabilities', 'Central de recursos', Settings2],
@@ -85,6 +87,7 @@ export default function App() {
         {page === 'contacts' && <Contacts busy={busy} run={run} notify={notify}/>}
         {page === 'operations' && <OperationsPage notify={notify}/>}
         {page === 'assistant' && <AssistantOps notify={notify}/>}
+        {page === 'learning' && <Learning notify={notify}/>}
         {page === 'bitz' && <BitzSettings notify={notify}/>}
         {page === 'flow' && <FlowPage busy={busy} run={run} notify={notify}/>}
         {page === 'capabilities' && <Capabilities notify={notify} accounts={accounts} setAccounts={setAccounts} qr={qr}/> }

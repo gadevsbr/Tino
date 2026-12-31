@@ -309,3 +309,33 @@ func (s *Store) ProtectionHistory(ctx context.Context, account string, since int
 	}
 	return result, rows.Err()
 }
+
+// LearningPairs deliberately keeps media and intervening messages in the
+// window so unrelated texts cannot be paired across a receipt or attachment.
+type LearningPair struct{ ID, Question, Answer string }
+
+func (s *Store) LearningPairs(ctx context.Context, account, jid string, since, until int64) ([]LearningPair, error) {
+	if !IsPrivateChat(jid) {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `WITH messages AS (
+ SELECT id,body,from_me,media_type,timestamp,
+ lag(body) OVER w AS q,lag(timestamp) OVER w AS qt,lag(from_me) OVER w AS prev,lag(media_type) OVER w AS media
+ FROM chat_messages WHERE account_id=? AND chat_jid=? AND timestamp BETWEEN ? AND ?
+ WINDOW w AS (ORDER BY timestamp,rowid))
+ SELECT id,q,body FROM messages WHERE from_me=1 AND prev=0 AND media_type='' AND media='' AND timestamp-qt BETWEEN 0 AND 1800`, account, jid, since, until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var pairs []LearningPair
+	for rows.Next() {
+		var p LearningPair
+		if err = rows.Scan(&p.ID, &p.Question, &p.Answer); err != nil {
+			return nil, err
+		}
+		p.ID = strings.TrimPrefix(p.ID, account+":")
+		pairs = append(pairs, p)
+	}
+	return pairs, rows.Err()
+}
