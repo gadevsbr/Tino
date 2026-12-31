@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 122 - Catálogo com LID v0.30.1
+
+- NormalizeAccount aceita HiddenUserServer (LID): produto do catálogo Business chegava com proprietário @lid e era recusado.
+
 ## Etapa 121 - Áudio, resumo de handoff e funil v0.30.0
 
 - Áudio do hóspede transcrito via Groq Whisper (mesma chave) e tratado como texto; falha mantém handoff.

@@ -42,7 +42,7 @@ type Entry struct {
 // stable connected account phone JID before calling this package.
 func NormalizeAccount(value string) string {
 	jid, err := types.ParseJID(strings.TrimSpace(value))
-	if err != nil || jid.User == "" || jid.Server != types.DefaultUserServer {
+	if err != nil || jid.User == "" || (jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer) {
 		return ""
 	}
 	return jid.ToNonAD().String()
@@ -113,8 +113,11 @@ func (r *Repository) Delete(ctx context.Context, account, category string) error
 // thumbnails and unknown protobuf fields are intentionally never persisted.
 // The transport must upload Entry.Image freshly and set Product.ProductImage.
 func Sanitize(m *waE2E.ProductMessage) (*waE2E.ProductMessage, error) {
-	if m == nil || m.GetProduct() == nil || strings.TrimSpace(m.GetProduct().GetProductID()) == "" || NormalizeAccount(m.GetBusinessOwnerJID()) == "" {
-		return nil, errors.New("produto sem ID ou proprietário válido")
+	if m == nil || m.GetProduct() == nil || strings.TrimSpace(m.GetProduct().GetProductID()) == "" {
+		return nil, errors.New("produto sem ID válido")
+	}
+	if NormalizeAccount(m.GetBusinessOwnerJID()) == "" {
+		return nil, errors.New("produto sem proprietário válido")
 	}
 	p := m.GetProduct()
 	return &waE2E.ProductMessage{BusinessOwnerJID: proto.String(NormalizeAccount(m.GetBusinessOwnerJID())), Product: &waE2E.ProductMessage_ProductSnapshot{
