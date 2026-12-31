@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.31.1
+    VERSION: 0.31.2
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Mensagens finais e modo de atendimento agora valem também no teste e na conta Comercial.
+          Configuração comercial mesclada entre as contas: mensagens finais valem no teste e no atendimento.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
