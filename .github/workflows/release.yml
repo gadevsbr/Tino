@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.30.2
+    VERSION: 0.30.3
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção no catálogo: confirmar proprietário não é mais confundido com confirmação de pagamento.
+          Aba Catálogo agora mostra os produtos de todas as contas conectadas, não só da Operação.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
