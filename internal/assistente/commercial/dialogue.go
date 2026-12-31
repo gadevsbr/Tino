@@ -95,6 +95,11 @@ func HumanizeDialogue(ctx context.Context, assist AssistantFunc, guest, source s
 		return source
 	}
 	header := roomHeader.FindString(source)
+	// Occupancy questions belong to the booking state machine. Rephrasing
+	// can turn a previous count into an answer to the next question.
+	if header != "" && !choiceLine.MatchString(source) {
+		return source
+	}
 	options := choiceLine.FindAllString(source, -1)
 	prose := roomHeader.ReplaceAllString(source, "")
 	prose = strings.ReplaceAll(prose, "Envie DD/MM/AAAA.", "Pode informar a data com suas palavras.")
@@ -149,4 +154,20 @@ func HumanizeDialogue(ctx context.Context, assist AssistantFunc, guest, source s
 		text = header + "\n" + text
 	}
 	return text
+}
+
+var guestTotal = regexp.MustCompile(`(?i)^\s*(?:(?:somos|são|para|pra)\s+)?(?:\d+|uma|duas|três|tres|quatro|cinco)\s+(?:pessoas?|hóspedes?|hospedes?)[.!]?\s*$`)
+
+// OccupancyClarification keeps a guest total from being recorded as an age group.
+func OccupancyClarification(step, message string) string {
+	if !guestTotal.MatchString(message) {
+		return ""
+	}
+	switch step {
+	case "PUBLIC_QUOTE_ROOM_ADULTS":
+		return "Dessas pessoas, quantas são adultas?"
+	case "PUBLIC_QUOTE_ROOM_CHILDREN":
+		return "Dessas pessoas, quantas são crianças? Se nenhuma, envie 0."
+	}
+	return ""
 }

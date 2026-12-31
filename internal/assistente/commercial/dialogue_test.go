@@ -109,3 +109,31 @@ func TestPausedGuestAndAudioDoNotNormalizeOrResumeThroughAI(t *testing.T) {
 		t.Fatal(r, count)
 	}
 }
+
+func TestRoomCountsKeepNextQuestion(t *testing.T) {
+	for _, tc := range []struct{ guest, prompt, misleading string }{
+		{"1", "Quantos adultos ficarão neste quarto? Envie de 1 a 5.", "Entendido! Um adulto ficará no quarto."},
+		{"3 adultos", "Quantas crianças ficarão neste quarto? Envie de 0 a 2.", "Desculpe, mas o quarto aceita no máximo 2 crianças."},
+	} {
+		source := "*Quarto 1 de 1*\n" + tc.prompt
+		assist := func(context.Context, DialogueRequest) (DialogueAnswer, error) {
+			return DialogueAnswer{Text: tc.misleading, Understood: true}, nil
+		}
+		if got := HumanizeDialogue(context.Background(), assist, tc.guest, source); got != source {
+			t.Errorf("after %q got %q", tc.guest, got)
+		}
+	}
+}
+
+func TestGuestTotalNeedsClarification(t *testing.T) {
+	for _, step := range []string{"PUBLIC_QUOTE_ROOM_ADULTS", "PUBLIC_QUOTE_ROOM_CHILDREN"} {
+		if OccupancyClarification(step, "3 pessoas") == "" {
+			t.Fatal(step)
+		}
+		for _, s := range []string{"3", "3 adultos", "2 adultos e 1 criança", "0"} {
+			if OccupancyClarification(step, s) != "" {
+				t.Fatal(s)
+			}
+		}
+	}
+}

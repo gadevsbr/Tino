@@ -57,6 +57,13 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		session.Status = "COMPLETED"
 		return commercial.QuoteReply{Text: "Orçamento cancelado."}, a.sessions.Save(ctx, session)
 	}
+	if question := commercial.OccupancyClarification(session.Type, text); question != "" {
+		var room publicQuotePayload
+		if err := json.Unmarshal([]byte(session.Payload), &room); err != nil {
+			return commercial.QuoteReply{}, err
+		}
+		return commercial.QuoteReply{Text: roomPrompt(room.CurrentRoom, room.Rooms, question), Active: true}, nil
+	}
 	if a.guestAssistant != nil {
 		canonical := false
 		if strings.Contains(session.Type, "CHECKIN") || strings.Contains(session.Type, "CHECKOUT") {

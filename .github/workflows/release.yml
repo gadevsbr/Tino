@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.31.2
+    VERSION: 0.31.3
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Configuração comercial mesclada entre as contas: mensagens finais valem no teste e no atendimento.
+          O orçamento preserva as perguntas de ocupação de cada quarto. Quando o hóspede informa apenas o total de pessoas, o Tino pede a quantidade de adultos ou crianças antes de avançar.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
