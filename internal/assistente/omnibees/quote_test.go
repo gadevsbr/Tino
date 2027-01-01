@@ -302,3 +302,23 @@ func TestCategoriesMatchesFiveObservedOmniBeesOccupancies(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateCommercialOffer(t *testing.T) {
+	for occupants := 1; occupants <= 5; occupants++ {
+		s := Search{Adults: occupants}
+		prices := map[string]int64{}
+		for _, name := range roomNames {
+			prices[name] = 20000
+		}
+		cats := Categories(s, prices)
+		if !ValidOffer(s, Result{Categories: cats}) {
+			t.Fatalf("%d %+v", occupants, cats)
+		}
+	}
+	s := Search{Adults: 2, Children: 1, Ages: []int{7}}
+	for _, cat := range []Category{{Key: "interna", SourceKey: "duplo", Name: "Suíte interna", TotalCents: 1000}, {Key: "interna", SourceKey: "triplo", Name: "Suíte interna", TotalCents: 0}, {Key: "familia", SourceKey: "triplo", Name: "Suíte interna", TotalCents: 1000}} {
+		if ValidOffer(s, Result{Categories: []Category{cat}}) {
+			t.Fatal(cat)
+		}
+	}
+}

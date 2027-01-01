@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gadevsbr/tino/internal/assistente/hotelpolicy"
 	"github.com/gadevsbr/tino/internal/assistente/utils"
 	"regexp"
 	"strconv"
@@ -77,7 +78,7 @@ var restricted = regexp.MustCompile(`\b(pix|pagamento\w*|deposito|quitado|preco\
 var unsafeChars = regexp.MustCompile(`[0-9@#$%/+<>{}=]|(?i:https?|www\.)`)
 
 func safeLesson(text string) bool {
-	return len([]rune(text)) >= 4 && len([]rune(text)) <= 420 && !unsafeChars.MatchString(text) && !restricted.MatchString(utils.Normalize(text))
+	return !hotelpolicy.Protected(text) && len([]rune(text)) >= 4 && len([]rune(text)) <= 420 && !unsafeChars.MatchString(text) && !restricted.MatchString(utils.Normalize(text))
 }
 func lessonTopic(q string) string {
 	for _, group := range [][]string{{"Alimentação", "cafe", "restaurante", "almoco", "jantar"}, {"Estrutura", "piscina", "estacionamento", "wifi", "acessibilidade", "academia", "elevador"}, {"Família", "crianca", "berco", "pet", "animal"}, {"Localização", "praia", "distancia", "localizacao", "aeroporto"}, {"Hospedagem", "toalha", "bagagem", "recepcao", "quarto", "horario"}} {
@@ -270,6 +271,9 @@ func (s *Service) learned(ctx context.Context, account, question string, assist 
 			rows.Close()
 			return ""
 		}
+		if !safeLesson(l.Question) || !safeLesson(l.Answer) {
+			continue
+		}
 		if utils.Normalize(l.Question) == utils.Normalize(question) {
 			exact = append(exact, l)
 			continue
@@ -307,6 +311,9 @@ func (s *Service) learned(ctx context.Context, account, question string, assist 
 	}
 	var answer string
 	if s.db.QueryRowContext(ctx, "SELECT answer FROM learning_entries WHERE id=? AND account=? AND changed=? AND status='approved'", l.ID, account, l.Changed).Scan(&answer) != nil {
+		return ""
+	}
+	if !safeLesson(answer) {
 		return ""
 	}
 	return answer

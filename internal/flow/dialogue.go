@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/gadevsbr/tino/internal/assistente/commercial"
+	"github.com/gadevsbr/tino/internal/assistente/hotelpolicy"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -24,12 +25,16 @@ func (ai *AIService) Converse(ctx context.Context, request commercial.DialogueRe
 	// Use the Worker's existing /reply route for a complete stay.
 	if request.Task == commercial.StayTask {
 		data, _ := json.Marshal(map[string]string{"hoje": request.Today, "fala": request.Message})
-		content, err := ai.Complete(ctx, map[string]any{"messages": []map[string]string{{"role": "user", "content": commercial.StayPrompt + "\n" + string(data)}}})
+		content, err := ai.Complete(ctx, map[string]any{"messages": []map[string]string{{"role": "user", "content": commercial.StayPrompt + "\n" + hotelpolicy.Instructions + "\n" + string(data)}}})
 		if err != nil {
 			return commercial.DialogueAnswer{}, err
 		}
 		CommercialAICalls.Add(1)
 		return commercial.StayAnswer(content)
+	}
+	request.Prompt = hotelpolicy.Instructions + "\n" + request.Prompt
+	if len([]rune(request.Prompt)) > 2500 {
+		return commercial.DialogueAnswer{}, fmt.Errorf("contexto comercial acima do limite")
 	}
 	content, err := clone.Complete(ctx, request)
 	if err != nil {

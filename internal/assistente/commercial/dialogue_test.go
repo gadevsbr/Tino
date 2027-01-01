@@ -33,7 +33,7 @@ func TestDialogueUnderstandsWordsAndKeepsStateActionsOwnedByMotor(t *testing.T) 
 		t.Fatal(r.Text)
 	}
 	r = handle(t, s, "budget", "queria saber os valores", now.Add(time.Second))
-	if !strings.Contains(r.Text, "estad") || calls != 2 {
+	if r.Text != "Para quantos quartos você deseja fazer o orçamento?" || calls != 1 {
 		t.Fatal(r, calls)
 	}
 }

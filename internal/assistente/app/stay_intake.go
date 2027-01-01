@@ -24,7 +24,18 @@ func countPtr(n int) *int { return &n }
 
 // Derive counts only when the guest supplied both a total and its breakdown,
 // or explicitly described the occupants. Unknown children stay unknown.
+// The suite type alone does not establish occupancy. Require a family
+// description for each suite before assigning either child.
+var twoFamilies = regexp.MustCompile(`^(?:para )?2 quartos (?:1 )?casal (?:com |xm |e )?(?:1 )?(?:filh[oa]|crianca) (?:de )?(\d{1,2}) anos? (?:e )?(?:outr[ao]|1) casal (?:com |xm |e )?(?:1 )?(?:filh[oa]|crianca) (?:de )?(\d{1,2}) anos?$`)
+
 func localRooms(w string) []commercial.StayRoom {
+	if m := twoFamilies.FindStringSubmatch(w); m != nil {
+		first, _ := strconv.Atoi(m[1])
+		second, _ := strconv.Atoi(m[2])
+		if first < 18 && second < 18 {
+			return []commercial.StayRoom{{Adults: 2, Children: countPtr(1), Ages: []int{first}}, {Adults: 2, Children: countPtr(1), Ages: []int{second}}}
+		}
+	}
 	rooms := quantity(roomsRE, w)
 	if rooms >= 2 && rooms <= 6 {
 		labels := roomLabel.FindAllStringSubmatchIndex(w, -1)

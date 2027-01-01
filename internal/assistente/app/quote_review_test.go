@@ -20,7 +20,7 @@ func TestReviewEditsBeforeSearch(t *testing.T) {
 	ctx := commercial.WithSearchNotice(context.Background(), func(string) error { notices++; return nil })
 	fetch := func(_ context.Context, s omnibees.Search) (omnibees.Result, error) {
 		calls = append(calls, s)
-		return omnibees.Result{Text: "valor", Categories: []omnibees.Category{{Key: "triplo"}}}, nil
+		return omnibees.Result{Text: "valor", Categories: []omnibees.Category{{Key: "interna", SourceKey: "quadruplo", Name: "Suíte interna", TotalCents: 15000}}}, nil
 	}
 	send := func(text string) commercial.QuoteReply {
 		t.Helper()
@@ -64,7 +64,7 @@ func TestReviewPartialFailureKeepsData(t *testing.T) {
 			attempts++
 			return omnibees.Result{}, errors.New("offline")
 		}
-		return omnibees.Result{Text: "valor", Categories: []omnibees.Category{{Key: "triplo"}}}, nil
+		return omnibees.Result{Text: "valor", Categories: []omnibees.Category{{Key: "interna", SourceKey: "quadruplo", Name: "Suíte interna", TotalCents: 15000}}}, nil
 	}
 	var r commercial.QuoteReply
 	for _, msg := range []string{"orçamento", "10/12/2099", "12/12/2099", "2", "2", "0", "3", "0", "sim"} {
@@ -98,7 +98,7 @@ func TestReviewCommercialRoundTrip(t *testing.T) {
 		if q.Adults != 2 || fmt.Sprint(q.Ages) != "[5]" {
 			t.Fatal(q)
 		}
-		return omnibees.Result{Text: "Total: R$ 150,00", Categories: []omnibees.Category{{Key: "a", Name: "Suíte", TotalCents: 15000}}}, nil
+		return omnibees.Result{Text: "Total: R$ 150,00", Categories: []omnibees.Category{{Key: "interna", SourceKey: "quadruplo", Name: "Suíte interna", TotalCents: 15000}}}, nil
 	}
 	svc, err := commercial.New(ctx, db, func(ctx context.Context, account, contact, body string) (commercial.QuoteReply, error) {
 		return a.publicQuote(ctx, account, contact, body, fetch)
@@ -151,7 +151,7 @@ func TestMinimumPackageRequiresNewReviewOnDateChange(t *testing.T) {
 		if calls == 1 {
 			return omnibees.Result{}, &omnibees.StayIssue{Minimum: 4, SuggestedIn: s.CheckIn, SuggestedOut: s.CheckIn.AddDate(0, 0, 4)}
 		}
-		return omnibees.Result{Categories: []omnibees.Category{{Name: "Duplo"}}}, nil
+		return omnibees.Result{Categories: []omnibees.Category{{Key: "interna", SourceKey: "quadruplo", Name: "Suíte interna", TotalCents: 15000}}}, nil
 	}
 	send := func(body string) commercial.QuoteReply {
 		r, e := a.publicQuote(context.Background(), "a", "g", body, fetch)
@@ -241,5 +241,55 @@ func TestWhatsAppDatePair(t *testing.T) {
 				t.Fatalf("%d %s", i, r.Text)
 			}
 		}
+	}
+}
+
+func TestTwoSuitePolicy(t *testing.T) {
+	for _, mode := range []string{"valid", "invalid", "offline", "ambiguous"} {
+		t.Run(mode, func(t *testing.T) {
+			a, _ := testApp(t)
+			var ages []int
+			fetch := func(_ context.Context, s omnibees.Search) (omnibees.Result, error) {
+				if mode == "offline" {
+					return omnibees.Result{}, errors.New("offline")
+				}
+				ages = append(ages, s.Ages...)
+				price := 15000
+				if mode == "invalid" {
+					price = 0
+				}
+				return omnibees.Result{Text: "INVENTED", Categories: []omnibees.Category{{Key: "interna", SourceKey: "triplo", Name: "Suíte interna", TotalCents: int64(price)}}}, nil
+			}
+			send := func(msg string) commercial.QuoteReply {
+				r, err := a.publicQuote(context.Background(), "a", "g", msg, fetch)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return r
+			}
+			send("orçamento")
+			if mode == "ambiguous" {
+				for _, v := range []string{"10/12/2099", "12/12/2099", "1", "2", "2", "2, 3"} {
+					send(v)
+				}
+			} else {
+				send("Duas suítes casal\nUm casal xm filho de 2 anos\nOutra casal filho de 07 anos")
+				review := send("05 a 10 de fevereiro de 2099")
+				if strings.Count(review.Text, "1 cortesia infantil") != 2 {
+					t.Fatal(review.Text)
+				}
+			}
+			r := send("sim")
+			if mode == "offline" && !r.Handoff {
+				r = send("tentar novamente")
+			}
+			if mode == "valid" {
+				if r.Handoff || fmt.Sprint(ages) != "[2 7]" || strings.Contains(fmt.Sprint(r), "INVENTED") || r.Active {
+					t.Fatal(ages, r)
+				}
+			} else if !r.Handoff || len(r.Categories) > 0 || (mode == "ambiguous" && len(ages) > 0) {
+				t.Fatal(ages, r)
+			}
+		})
 	}
 }

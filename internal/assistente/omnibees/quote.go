@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/gadevsbr/tino/internal/assistente/hotelpolicy"
 	"io"
 	"net/http"
 	"net/url"
@@ -332,12 +333,15 @@ func Format(s Search, prices map[string]int64) string {
 }
 
 func FormatWithAvailability(s Search, prices map[string]int64, availability map[string]string) string {
-	courtesy := 0
-	for _, age := range s.Ages {
-		if age <= 7 {
-			courtesy++
-		}
-	}
+	return FormatCategories(s, CategoriesWithAvailability(s, prices, availability))
+}
+
+var safeAvailability = regexp.MustCompile(`(?i)^(?:restam? (?:apenas )?[0-9]{1,3} (?:quartos?|suítes?|unidades?)|últim[oa] (?:quarto|suíte|unidade))!?$`)
+
+// FormatCategories rebuilds guest copy from typed rates.
+func FormatCategories(s Search, categories []Category) string {
+	allocation := hotelpolicy.Allocate(s.Ages)
+	courtesy := allocation.Free
 	paying := s.Adults + s.Children - courtesy
 	configuration := map[int]string{1: "Solo", 2: "Duplo", 3: "Triplo", 4: "Quádruplo", 5: "Quíntuplo"}[paying]
 	if courtesy == 1 {
@@ -345,10 +349,15 @@ func FormatWithAvailability(s Search, prices map[string]int64, availability map[
 	} else if courtesy > 1 {
 		configuration += fmt.Sprintf(" + %02d cortesias infantis", courtesy)
 	}
+	if allocation.Review {
+		configuration = "Cortesias e camas extras sujeitas à conferência da equipe"
+	} else if allocation.Extra > 0 {
+		configuration += " (com cobrança de cama extra)"
+	}
 	lines := []string{}
-	for _, category := range CategoriesWithAvailability(s, prices, availability) {
+	for _, category := range categories {
 		line := fmt.Sprintf("• %s: %s", category.Name, formatBRL(category.TotalCents))
-		if category.AvailabilityNotice != "" {
+		if safeAvailability.MatchString(category.AvailabilityNotice) {
 			line += "\n  ⚠️ " + category.AvailabilityNotice
 		}
 		lines = append(lines, line)
@@ -497,4 +506,37 @@ func classifyRoom(rawName string) (Category, int, bool) {
 	default:
 		return Category{Key: "interna", SourceKey: sourcePrefix, Name: "Suíte " + prefix + " interna"}, capacity, true
 	}
+}
+
+func ValidOffer(s Search, r Result) bool {
+	occupants := s.Adults + s.Children
+	if s.Discount != 0 || s.Adults < 1 || s.Children != len(s.Ages) || occupants > 5 || len(r.Categories) == 0 || hotelpolicy.Allocate(s.Ages).Review {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, c := range r.Categories {
+		expected, capacity, known := classifyRoom(roomNames[c.SourceKey])
+		if c.AvailabilityNotice != "" && !safeAvailability.MatchString(c.AvailabilityNotice) {
+			return false
+		}
+		if !known || expected.Key != c.Key || capacity < occupants || c.TotalCents <= 0 || seen[c.Key] || c.Name == "" || c.Key == "" {
+			return false
+		}
+		seen[c.Key] = true
+		valid := false
+		for _, slot := range commercialSlots(occupants) {
+			for _, src := range slot.sources {
+				if src == c.SourceKey && slot.name == c.Name {
+					valid = true
+				}
+			}
+		}
+		if occupants == 4 && c.SourceKey == "familia" && c.Key == "familia" && c.Name == expected.Name {
+			valid = true
+		}
+		if !valid {
+			return false
+		}
+	}
+	return true
 }

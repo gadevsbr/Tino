@@ -16,7 +16,7 @@ func TestPublicQuoteCollectsAllRoomsBeforeFetching(t *testing.T) {
 	calls := []omnibees.Search{}
 	fetch := func(_ context.Context, s omnibees.Search) (omnibees.Result, error) {
 		calls = append(calls, s)
-		return omnibees.Result{Text: fmt.Sprintf("total para %d", s.Adults), Categories: []omnibees.Category{{Key: fmt.Sprintf("cat-%d", s.Adults), Name: "Categoria"}}}, nil
+		return omnibees.Result{Text: fmt.Sprintf("total para %d", s.Adults), Categories: []omnibees.Category{{Key: "interna", SourceKey: "quadruplo", Name: "Suíte interna", TotalCents: 15000}}}, nil
 	}
 	steps := []string{"orçamento", "10/12/2099", "12/12/2099", "2", "2", "1", "7", "3", "0", "sim"}
 	var lastText string

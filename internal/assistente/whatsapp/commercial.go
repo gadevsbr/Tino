@@ -571,6 +571,14 @@ func (s *Service) handleGuestAs(ctx context.Context, account, stateContact, disp
 	result, err := s.commercial.Handle(ctx, commercial.Input{Account: account, Contact: stateContact, MessageID: messageID, Text: text, Now: time.Now(), TestSession: testSession, Audio: audio})
 	if err != nil {
 		slog.Error("commercial guest handling failed")
+		if s.markUnread != nil {
+			_ = s.markUnread(ctx, chat.String())
+		}
+		if s.auth != nil {
+			for _, number := range s.auth.Numbers() {
+				s.replyText(ctx, types.NewJID(number, types.DefaultUserServer), "⚠️ Atendimento automático falhou. Confira a conversa e assuma manualmente. Contato: "+displayContact)
+			}
+		}
 		return
 	}
 	if !result.Handled {
@@ -580,8 +588,8 @@ func (s *Service) handleGuestAs(ctx context.Context, account, stateContact, disp
 		if s.markUnread != nil {
 			_ = s.markUnread(ctx, chat.String())
 		}
-		// No guest body or quote details are copied into notifications/logs.
-		notice := "🔔 Hóspede solicitou atendimento humano.\nContato: " + displayContact
+		// Only structured context is included, never the raw guest message.
+		notice := "🔔 Atendimento humano necessário.\nContato: " + displayContact
 		if result.HandoffSummary != "" {
 			notice += "\n" + result.HandoffSummary
 		}
@@ -1021,4 +1029,26 @@ func (s *Service) RunQuoteReminderLoop(ctx context.Context) {
 			s.runQuoteReminders(ctx, time.Now())
 		}
 	}
+}
+
+// Only reuse the guest's own room description when the reply consists of
+// punctuation. Never treat a quoted confirmation or a bot prompt as input.
+func quotedOccupancy(text string, info *waE2E.ContextInfo, sender, alt types.JID) string {
+	if info == nil || strings.Trim(text, " .…!?\n\t") != "" || strings.TrimSpace(text) == "" {
+		return text
+	}
+	author, err := types.ParseJID(info.GetParticipant())
+	if err != nil || !individualJID(author) || (author.ToNonAD() != sender.ToNonAD() && author.ToNonAD() != alt.ToNonAD()) {
+		return text
+	}
+	q := info.GetQuotedMessage()
+	body := q.GetConversation()
+	if body == "" {
+		body = q.GetExtendedTextMessage().GetText()
+	}
+	normalized := utils.Normalize(body)
+	if len(body) <= 1200 && (strings.Contains(normalized, "quarto") || strings.Contains(normalized, "suite")) && (strings.Contains(normalized, "casal") || strings.Contains(normalized, "adult") || strings.Contains(normalized, "crianca")) {
+		return body
+	}
+	return text
 }

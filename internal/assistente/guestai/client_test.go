@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gadevsbr/tino/internal/assistente/commercial"
+	"github.com/gadevsbr/tino/internal/assistente/hotelpolicy"
 )
 
 func TestConverseProtectsKeyRedactsPIIAndParsesDialogue(t *testing.T) {
@@ -42,7 +43,7 @@ func TestConverseProtectsKeyRedactsPIIAndParsesDialogue(t *testing.T) {
 func TestGroqStay(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req chatRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 || req.Messages[0].Content != commercial.StayPrompt {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 || req.Messages[0].Content != commercial.StayPrompt+"\n"+hotelpolicy.Instructions {
 			t.Error("invalid stay prompt")
 		}
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"quartos\":[{\"adultos\":2,\"criancas\":1,\"idades\":[7]}]}"}}]}`))

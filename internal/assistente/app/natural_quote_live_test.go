@@ -44,7 +44,7 @@ func TestLiveNaturalCommercialJourney(t *testing.T) {
 		if search.Adults != 2 || fmt.Sprint(search.Ages) != "[3]" {
 			t.Fatal(search)
 		}
-		return omnibees.Result{Text: "Preço de teste: R$ 2.290,36", Categories: []omnibees.Category{{Key: "deluxe", Name: "Suíte Deluxe com varanda"}, {Key: "varanda", Name: "Suíte com varanda"}}}, nil
+		return omnibees.Result{Text: "Preço de teste: R$ 2.290,36", Categories: []omnibees.Category{{Key: "deluxe_varanda", SourceKey: "triploDeluxe", Name: "Suíte Deluxe com varanda", TotalCents: 229036}, {Key: "varanda", SourceKey: "triploVaranda", Name: "Suíte com varanda", TotalCents: 245000}}}, nil
 	}
 	s, err := commercial.New(ctx, db, func(ctx context.Context, account, contact, text string) (commercial.QuoteReply, error) {
 		return a.publicQuote(ctx, account, contact, text, fetch)
@@ -72,7 +72,7 @@ func TestLiveNaturalCommercialJourney(t *testing.T) {
 			t.Fatal("verified price changed", result.Messages)
 		}
 	}
-	if quotes != 1 || result.PreReservation == nil || len(result.PreReservation.Rooms) != 1 || len(result.PreReservation.Categories) != 1 || result.PreReservation.Categories[0].Key != "deluxe" || result.PreReservation.Rooms[0].Adults != 2 || fmt.Sprint(result.PreReservation.Rooms[0].Ages) != "[3]" {
+	if quotes != 1 || result.PreReservation == nil || len(result.PreReservation.Rooms) != 1 || len(result.PreReservation.Categories) != 1 || result.PreReservation.Categories[0].Key != "deluxe_varanda" || result.PreReservation.Rooms[0].Adults != 2 || fmt.Sprint(result.PreReservation.Rooms[0].Ages) != "[3]" {
 		t.Fatalf("journey incomplete: %#v, quotes=%d", result, quotes)
 	}
 	t.Log("Natural conversation produced only a validated local preregistration request; no booking provider invoked")

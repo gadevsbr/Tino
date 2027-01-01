@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gadevsbr/tino/internal/assistente/hotelpolicy"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/gadevsbr/tino/internal/assistente/commercial"
 	"github.com/gadevsbr/tino/internal/assistente/conversation"
 	"github.com/gadevsbr/tino/internal/assistente/omnibees"
+	"github.com/gadevsbr/tino/internal/assistente/utils"
 )
 
 type publicRoom struct {
@@ -22,6 +24,7 @@ type publicRoom struct {
 type publicQuotePayload struct {
 	Days                                            *pendingDays `json:"days,omitempty"`
 	PendingGuests                                   string
+	PairAges                                        []int                 `json:"pair_ages,omitempty"`
 	DraftRooms                                      []commercial.StayRoom `json:"draft_rooms,omitempty"`
 	Edit                                            string
 	EditRoom, EditChildren                          int
@@ -32,6 +35,7 @@ type publicQuotePayload struct {
 	TotalAdults, TotalChildren                      int
 	GroupAges                                       []int
 	SuggestedDates                                  string
+	SearchFailures                                  int
 }
 
 func publicQuoteKey(account, contact string) string {
@@ -71,6 +75,7 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 	if err = json.Unmarshal([]byte(session.Payload), &p); err != nil {
 		return commercial.QuoteReply{}, err
 	}
+	previousType, previousPayload := session.Type, session.Payload
 	save := func(prompt string) (commercial.QuoteReply, error) {
 		data, e := json.Marshal(p)
 		if e != nil {
@@ -80,7 +85,25 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		if e = a.sessions.Save(ctx, session); e != nil {
 			return commercial.QuoteReply{}, e
 		}
-		return commercial.QuoteReply{Exact: true, DatePrompt: session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS", Text: prompt, Active: true}, nil
+		return commercial.QuoteReply{Progress: session.Type != previousType || session.Payload != previousPayload, Exact: true, DatePrompt: session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS", Text: prompt, Active: true}, nil
+	}
+	if session.Type == pairStep || session.Type == pairAdultsStep {
+		return a.assignPair(ctx, session, p, text)
+	}
+	if session.Type == "PUBLIC_QUOTE_ROOM_CHILDREN" || session.Type == "PUBLIC_QUOTE_ROOM_AGES" {
+		if strings.TrimSpace(utils.Normalize(text)) == "" {
+			return save("Não consegui ler a mensagem citada. Pode escrever a quantidade de quartos e quem fica em cada um, incluindo as idades das crianças?")
+		}
+		// A guest may correct a previously inferred single room mid-flow.
+		if n := quantity(roomsRE, words(text)); n > 1 && n <= 6 && p.Rooms == 1 && len(p.RoomData) == 0 {
+			p.Rooms = n
+			p.DraftRooms = nil
+			if len(explicitPair(text)) == 0 {
+				p.ExpectedAges, p.CurrentAges = 0, nil
+				session.Type = "PUBLIC_QUOTE_ROOM_CHILDREN"
+				return save(roomPrompt(1, n, fmt.Sprintf("Anotei *%d quartos*. No primeiro, com %d adultos, quantas crianças ficarão e quais as idades?", n, p.CurrentAdults)))
+			}
+		}
 	}
 	if session.Type == reviewStep || session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" {
 		var question string
@@ -101,6 +124,22 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 	}
 	if session.Type == "PUBLIC_QUOTE_ROOM_AGES" {
 		remaining := p.ExpectedAges - len(p.CurrentAges)
+		pair := explicitPair(text)
+		if len(pair) == 2 && p.CurrentRoom == 1 && p.Rooms <= 2 && p.ExpectedAges == 1 && len(p.CurrentAges) == 0 {
+			p.PairAges = pair
+			session.Type = pairStep
+			return save(pairPrompt(pair))
+		}
+		if len(pair) == 2 && p.ExpectedAges == 2 && p.CurrentAdults+2 <= 5 {
+			p.CurrentAges = pair
+			return a.advancePublicRoom(ctx, session, p)
+		}
+		if len(pair) > remaining || len(ageRE.FindAllString(compoundAge.ReplaceAllString(utils.Normalize(text), "${1} anos"), -1)) > remaining {
+			p.CurrentAges = nil
+			p.ExpectedAges = 0
+			session.Type = "PUBLIC_QUOTE_ROOM_CHILDREN"
+			return save(roomPrompt(p.CurrentRoom, p.Rooms, "Recebi mais idades que o esperado. Informe a quantidade e as idades das crianças *deste quarto*."))
+		}
 		if ages := naturalAges(text, remaining); len(ages) > 0 {
 			p.CurrentAges = append(p.CurrentAges, ages...)
 			return a.advancePublicRoom(ctx, session, p)
@@ -257,6 +296,11 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 			return save("Você informou outra quantidade de adultos. Quantas crianças vão se hospedar? Você poderá corrigir os adultos no resumo.")
 		}
 		n, ages := childInput(w, !together)
+		if !group && p.Rooms == 2 && p.CurrentRoom == 1 && n == 2 && len(ages) == 2 && !strings.Contains(w, "neste quarto") {
+			p.PairAges = ages
+			session.Type = pairStep
+			return save(pairPrompt(p.PairAges))
+		}
 		if n >= 0 {
 			if group {
 				if n > 100 {
@@ -457,6 +501,15 @@ func (a *App) saveDraftRoom(ctx context.Context, session conversation.Session, p
 func (a *App) finishPublicRooms(ctx context.Context, session conversation.Session, p publicQuotePayload, fetch func(context.Context, omnibees.Search) (omnibees.Result, error)) (commercial.QuoteReply, error) {
 	checkIn, _ := parseQuoteDate(p.CheckIn)
 	checkOut, _ := parseQuoteDate(p.CheckOut)
+	if p.Rooms != len(p.RoomData) || p.Rooms < 1 || !checkOut.After(checkIn) || !publicCheckInAllowed(checkIn, time.Now()) {
+		return a.quoteHandoff(ctx, session)
+	}
+	for _, room := range p.RoomData {
+		if room.Adults < 1 || room.Adults+len(room.Ages) > 5 || hotelpolicy.Allocate(room.Ages).Review {
+			return a.quoteHandoff(ctx, session)
+		}
+	}
+	uncertain := false
 	stop, err := commercial.StartSearch(ctx)
 	if err != nil {
 		return commercial.QuoteReply{}, err
@@ -478,6 +531,10 @@ func (a *App) finishPublicRooms(ctx context.Context, session conversation.Sessio
 			result, err = fetch(ctx, search)
 		}
 		if err != nil || len(result.Categories) == 0 {
+			var issue *omnibees.StayIssue
+			if !errors.As(err, &issue) {
+				uncertain = true
+			}
 			problem, dates := stayProblem(err, p)
 			if len(p.RoomData) == 1 {
 				p.SuggestedDates = dates
@@ -485,14 +542,25 @@ func (a *App) finishPublicRooms(ctx context.Context, session conversation.Sessio
 			issues = append(issues, fmt.Sprintf("Quarto %d: %s", i+1, problem))
 			continue
 		}
+		if !omnibees.ValidOffer(search, result) {
+			return a.quoteHandoff(ctx, session)
+		}
 		plan.Rooms = append(plan.Rooms, commercial.QuoteRoom{Adults: room.Adults, Ages: append([]int(nil), room.Ages...), Categories: append([]omnibees.Category(nil), result.Categories...)})
-		messages = append(messages, fmt.Sprintf("*Quarto %d — %s*\n%s", i+1, configuration, result.Text))
+		messages = append(messages, fmt.Sprintf("*Quarto %d — %s*\n%s", i+1, configuration, omnibees.FormatCategories(search, result.Categories)))
 		for _, category := range result.Categories {
 			if !seen[category.Key] {
 				seen[category.Key] = true
 				categories = append(categories, category)
 			}
 		}
+	}
+	if uncertain {
+		p.SearchFailures++
+		if p.SearchFailures >= 2 {
+			return a.quoteHandoff(ctx, session)
+		}
+	} else {
+		p.SearchFailures = 0
 	}
 	if len(issues) > 0 {
 		if p.SuggestedDates != "" {
@@ -567,4 +635,9 @@ func publicCheckInAllowed(date, now time.Time) bool {
 
 func stayDates(in, out time.Time) string {
 	return fmt.Sprintf("*Chegada:* %s\n*Saída:* %s\n*%s*\n\nQuantos *adultos* e *quartos*? Ex.: 2 adultos, 1 quarto.", in.Format("02/01/2006"), out.Format("02/01/2006"), countLabel(int(out.Sub(in).Hours()/24), "diária"))
+}
+
+func (a *App) quoteHandoff(ctx context.Context, s conversation.Session) (commercial.QuoteReply, error) {
+	s.Status = "COMPLETED"
+	return commercial.QuoteReply{Exact: true, Handoff: true, Text: "A equipe de reservas precisa conferir a ocupação e as condições antes de informar o valor. Vou encaminhar seu atendimento."}, a.sessions.Save(ctx, s)
 }

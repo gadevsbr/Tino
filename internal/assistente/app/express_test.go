@@ -32,6 +32,7 @@ func TestExpressThroughCommercial(t *testing.T) {
 		messages []string
 		want     string
 	}{
+		{[]string{"Duas suítes casal\nUm casal xm filho de 2 anos\nOutra casal filho de 07 anos", "05 a 10 de fevereiro de 2099"}, "Quarto 2: 2 adultos, 1 criança (7 anos)"},
 		{[]string{"Olá", "Bom dia", "Boa tarde", "Tem quartos disponíveis para hoje saída amanhã ? Casal?", "não"}, "2 adultos, sem crianças"},
 		{[]string{"Olá", "Tem quartos disponíveis para hoje saída amanhã ?", "Casal?", "não"}, "Diárias: 1"},
 		{[]string{"Olá", "Casal?", "Entrada hoje", "Saída amanhã", "não"}, "2 adultos, sem crianças"},
@@ -87,6 +88,65 @@ func TestExpressAges(t *testing.T) {
 		n, ages := childInput(words(s), true)
 		if n != len(ages) || fmt.Sprint(ages) != want {
 			t.Errorf("%s -> %d %v", s, n, ages)
+		}
+	}
+}
+
+func TestTwoSuitesAndTwoAges(t *testing.T) {
+	ctx := context.Background()
+	a, _ := testApp(t)
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "suites.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc, err := commercial.New(ctx, db, a.PublicQuote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.Configure(ctx, "hotel", commercial.Config{Mode: commercial.Public}); err != nil {
+		t.Fatal(err)
+	}
+	for i, tc := range []struct {
+		start   []string
+		answers []string
+		want    []string
+	}{
+		{[]string{"05/02/2099 a 10/02/2099 um casal", "Duas suítes casal\nUm casal xm filho de 2 anos", "1"}, []string{"uma em cada", "outro casal"}, []string{"Quartos: 2", "Quarto 1: 2 adultos, 1 criança (2 anos)", "Quarto 2: 2 adultos, 1 criança (7 anos)"}},
+		{[]string{"05/02/2099 a 10/02/2099 2 adultos", "1"}, []string{"juntas"}, []string{"Quartos: 1", "2 crianças (2 anos, 7 anos)"}},
+		{[]string{"Duas suítes casal", "05/02/2099 a 10/02/2099", "um casal", "1"}, []string{"uma em cada quarto", "1"}, []string{"Quartos: 2", "Quarto 2: 1 adulto, 1 criança (7 anos)"}},
+	} {
+		var reply commercial.Reply
+		j := 0
+		send := func(m string) {
+			j++
+			reply, err = svc.Handle(ctx, commercial.Input{Account: "hotel", Contact: fmt.Sprint(i), MessageID: fmt.Sprint(j), Text: m, Now: time.Now()})
+			if err != nil || reply.Handoff || len(reply.Messages) > 0 {
+				t.Fatal(m, reply, err)
+			}
+			if m == "Duas suítes casal" && strings.Contains(reply.Text, "setor de reservas") {
+				t.Fatal("suítes ignoradas")
+			}
+		}
+		for _, m := range tc.start {
+			send(m)
+		}
+		send("Uma criança de 02 anos outra de 07 anos")
+		if !strings.Contains(reply.Text, "uma em cada") {
+			t.Errorf("missing clarification: %s", reply.Text)
+			continue
+		}
+		send("sim")
+		if !strings.Contains(reply.Text, "uma em cada") {
+			t.Fatal(reply.Text)
+		}
+		for _, m := range tc.answers {
+			send(m)
+		}
+		for _, want := range append(tc.want, "Diárias: 5", "Posso consultar") {
+			if !strings.Contains(reply.Text, want) {
+				t.Errorf("missing %q in %s", want, reply.Text)
+			}
 		}
 	}
 }

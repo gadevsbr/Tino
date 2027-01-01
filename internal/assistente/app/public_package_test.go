@@ -23,7 +23,7 @@ func TestReviewMotorRestriction(t *testing.T) {
 		if q.CheckOut.Sub(q.CheckIn) != 72*time.Hour {
 			t.Fatal(q)
 		}
-		return omnibees.Result{Categories: []omnibees.Category{{Name: "Duplo"}}}, nil
+		return omnibees.Result{Categories: []omnibees.Category{{Key: "interna", SourceKey: "quadruplo", Name: "Suíte interna", TotalCents: 15000}}}, nil
 	}
 	send := func(s string) string {
 		r, e := a.publicQuote(context.Background(), "a", "b", s, fetch)

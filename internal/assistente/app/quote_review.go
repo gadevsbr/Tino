@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/gadevsbr/tino/internal/assistente/hotelpolicy"
 	"regexp"
 	"strconv"
 	"strings"
@@ -43,6 +44,9 @@ func summary(p publicQuotePayload, note string) string {
 	} else {
 		for i, r := range p.RoomData {
 			fmt.Fprintf(&b, "Quarto %d: %s\n", i+1, roomConfiguration(r))
+			if note := hotelpolicy.Note(r.Ages); note != "" {
+				fmt.Fprintf(&b, "  • %s\n", note)
+			}
 		}
 	}
 	if note == "" {

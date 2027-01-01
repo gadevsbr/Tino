@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gadevsbr/tino/internal/assistente/hotelpolicy"
 	"hash/fnv"
 	"regexp"
 	"strconv"
@@ -74,6 +75,7 @@ type PreReservation struct {
 	Rooms             []QuoteRoom
 }
 type QuoteReply struct {
+	Progress     bool
 	DatePrompt   bool
 	Exact        bool
 	Handoff      bool
@@ -121,6 +123,8 @@ func (s *Service) Assistant() AssistantFunc {
 }
 
 type state struct {
+	Repeated         int                 `json:"repeated,omitempty"`
+	PreviousPrompt   string              `json:"previous_prompt,omitempty"`
 	LastPrompt       string              `json:"last_prompt,omitempty"`
 	ConfigEpoch      int64               `json:"config_epoch"`
 	LastSeen         time.Time           `json:"last_seen"`
@@ -412,6 +416,9 @@ func (s *Service) Resume(ctx context.Context, account, contact string) error {
 		return err
 	}
 	st.Paused = false
+	st.Repeated = 0
+	st.PreviousPrompt = ""
+	st.LastPrompt = ""
 	if st.QuoteActive {
 		if _, err = s.runQuote(ctx, account, contact, "cancelar"); err != nil {
 			return err
@@ -588,7 +595,7 @@ func (s *Service) Reset(ctx context.Context, account, contact string) error {
 	return err
 }
 
-func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
+func (s *Service) Handle(ctx context.Context, in Input) (result Reply, failure error) {
 	if err := validIdentity(in.Account, in.Contact); err != nil {
 		return Reply{}, err
 	}
@@ -622,6 +629,15 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	if err != nil {
 		return Reply{}, err
 	}
+	if st.Paused {
+		return Reply{Handled: true}, s.save(ctx, in, st)
+	}
+	// The contact lock stays held until a failed turn has been persisted.
+	defer func() {
+		if recover() != nil || (failure != nil && ctx.Err() == nil) {
+			result, failure = s.escalate(ctx, in, st, "Falha ao processar o atendimento.")
+		}
+	}()
 	lastSeen := st.LastSeen
 	idle := st.LastSeen.IsZero() || in.Now.Sub(st.LastSeen) >= 24*time.Hour
 	if in.Now.After(st.LastSeen) {
@@ -648,6 +664,20 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	if human {
 		text = "atendente"
 		in.Text = text
+	}
+	if !human && !in.Audio {
+		if hotelpolicy.Override(guestMessage) || len([]rune(guestMessage)) > 8000 {
+			return s.escalate(ctx, in, st, "Pedido fora das regras de atendimento.")
+		}
+		if answer := hotelpolicy.Answer(guestMessage); answer != "" {
+			if st.QuoteActive && st.LastPrompt != "" {
+				answer += "\n\n" + st.LastPrompt
+			}
+			if idle {
+				st = state{ConfigEpoch: config.Epoch, LastSeen: in.Now, AwaitingChoice: true}
+			}
+			return Reply{Handled: true, Text: answer}, s.save(ctx, in, st)
+		}
 	}
 	if !salutation && !human && !st.Paused && !in.Audio && !st.AwaitingProof && !WantsCorrection(text) && !strings.HasPrefix(text, "orçamento") && (!idle || st.LastPrompt == "") {
 		if answer := s.learned(ctx, in.Account, guestMessage, s.trackedAssistant(in.Account, in.Contact)); answer != "" {
@@ -681,33 +711,16 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 			if text != "1" && text != "2" && text != "sair" && text != "cancelar" {
 				in.Text = NormalizeDialogue(ctx, assist, DialogueRequest{Step: "TRIAGE", Message: in.Text, Options: []string{"orçamento", "atendente"}})
 			}
-		} else if !st.QuoteActive && (st.Plan != nil || len(st.Categories) > 0) {
-			categories := st.Categories
-			if st.Plan != nil && len(st.SelectedRooms) < len(st.Plan.Rooms) {
-				categories = st.Plan.Rooms[len(st.SelectedRooms)].Categories
-			}
-			if _, err := strconv.Atoi(text); err != nil && text != "sair" && text != "cancelar" && text != "atendente" {
-				options := make([]string, len(categories))
-				for i, c := range categories {
-					options[i] = fmt.Sprintf("%d — %s", i+1, c.Name)
-				}
-				// Category values are canonical indexes, while labels are context.
-				answer, err := assist(ctx, DialogueRequest{Task: "interpret", Step: "CATEGORY", Message: in.Text, Options: options, Today: HotelToday()})
-				if err == nil && answer.Understood {
-					index, e := strconv.Atoi(answer.Value)
-					if e == nil && index >= 1 && index <= len(categories) {
-						in.Text = answer.Value
-					} else if answer.Value == "atendente" || answer.Value == "sair" {
-						in.Text = answer.Value
-					}
-				}
-			}
 		}
 		text = strings.ToLower(strings.TrimSpace(in.Text))
 	}
 	exact := false
 	r := Reply{Handled: true}
 	applyQuote := func(q QuoteReply) {
+		if q.Progress {
+			st.PreviousPrompt = ""
+			st.Repeated = 0
+		}
 		exact = q.Exact || q.DatePrompt
 		st.SelectedRooms = nil
 		st.SelectedCategory = nil
@@ -718,6 +731,9 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 			st.LastPrompt = q.Text
 		}
 		if q.Handoff {
+			if q.Exact {
+				r.HandoffSummary = "Confira a ocupação e as condições do orçamento antes de informar valores."
+			}
 			st.Paused = true
 			r.Handoff = true
 		}
@@ -743,8 +759,17 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		}
 	}
 	finish := func() (Reply, error) {
+		if (st.QuoteActive || st.AwaitingChoice || len(st.Categories) > 0) && !st.AwaitingProof && !r.Handoff && r.Text != "" && !idle && !salutation && st.PreviousPrompt == r.Text {
+			st.Repeated++
+			if st.Repeated >= 2 {
+				return s.escalate(ctx, in, st, "A mesma pergunta se repetiu sem avanço.")
+			}
+		} else {
+			st.Repeated = 0
+		}
+		st.PreviousPrompt = r.Text
 		if r.Handoff && r.HandoffSummary == "" {
-			r.HandoffSummary = handoffSummary(st, guestMessage)
+			r.HandoffSummary = handoffSummary(st)
 		}
 		if err := s.save(ctx, in, st); err != nil {
 			return Reply{}, err
@@ -784,16 +809,6 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		}
 		st = state{ConfigEpoch: config.Epoch}
 		r.Text = "Atendimento encerrado. Quando precisar, é só enviar uma nova mensagem."
-		return finish()
-	}
-	if st.Paused {
-		if text == "retomar atendimento" {
-			st.Paused = false
-			st.QuoteActive = false
-			st.Categories = nil
-			st.SelectedCategory = nil
-			r.Text = "Atendimento automático retomado.\n\n" + menu
-		}
 		return finish()
 	}
 	if idle || st.ConfigEpoch != config.Epoch {
@@ -1085,7 +1100,7 @@ func (s *Service) prefillOneShot(ctx context.Context, account, contact, message 
 
 // handoffSummary tells the human where the conversation stopped, so they do
 // not need to reread it. Built only from state the bot already holds.
-func handoffSummary(st state, lastMessage string) string {
+func handoffSummary(st state) string {
 	var b strings.Builder
 	if st.Plan != nil {
 		fmt.Fprintf(&b, "Orçamento: %s a %s", st.Plan.CheckIn, st.Plan.CheckOut)
@@ -1113,12 +1128,6 @@ func handoffSummary(st state, lastMessage string) string {
 	if st.AwaitingProof {
 		b.WriteString("Aguardando comprovante de pagamento.\n")
 	}
-	if msg := strings.TrimSpace(lastMessage); msg != "" {
-		if len([]rune(msg)) > 200 {
-			msg = string([]rune(msg)[:200]) + "…"
-		}
-		b.WriteString("Última mensagem: " + msg)
-	}
 	return strings.TrimSpace(b.String())
 }
 
@@ -1133,4 +1142,22 @@ func (s *Service) Funnel(ctx context.Context) (map[string]int, int, error) {
 		counts[item.Stage]++
 	}
 	return counts, len(items), nil
+}
+
+// No guest-controlled message or model output is forwarded as an instruction.
+func (s *Service) escalate(ctx context.Context, in Input, st state, reason string) (Reply, error) {
+	st.Paused = true
+	st.LastSeen = in.Now
+	st.AwaitingProof = false
+	st.AwaitingChoice = false
+	st.Categories = nil
+	st.Plan = nil
+	st.SelectedRooms = nil
+	st.SelectedCategory = nil
+	st.LastPrompt = ""
+	r := Reply{Handled: true, Handoff: true, Text: "Vou chamar a equipe de reservas para conferir os detalhes e continuar seu atendimento por aqui.", HandoffSummary: reason}
+	if err := s.save(ctx, in, st); err != nil {
+		return Reply{}, err
+	}
+	return r, nil
 }

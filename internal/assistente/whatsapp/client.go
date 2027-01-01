@@ -577,6 +577,7 @@ func (s *Service) onEvent(raw any) {
 			if !s.can(accounts.CapAnswerUnknown) && !s.knownGuest(ctx, account, contact) {
 				return
 			}
+			text = quotedOccupancy(text, evt.Message.GetExtendedTextMessage().GetContextInfo(), evt.Info.Sender, evt.Info.SenderAlt)
 			if s.bufferGuest(ctx, queueKey, account, contact, string(evt.Info.ID), text, evt.Info.Chat, imageMessage != nil || document != nil || evt.Message.GetAudioMessage() != nil) {
 				return
 			}

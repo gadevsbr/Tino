@@ -30,6 +30,10 @@ func words(raw string) string {
 	parts := strings.Fields(utils.Normalize(raw))
 	for i, w := range parts {
 		switch w {
+		case "suite":
+			parts[i] = "quarto"
+		case "suites":
+			parts[i] = "quartos"
 		case "uma", "um":
 			parts[i] = "1"
 		case "dois", "duas":
@@ -44,6 +48,7 @@ func words(raw string) string {
 	}
 	s := bedType.ReplaceAllString(strings.Join(parts, " "), " ")
 	s = strings.Join(strings.Fields(s), " ")
+	s = roomBed.ReplaceAllString(s, "$1")
 	if solo.MatchString(s) {
 		return "so 1 adulto"
 	}
@@ -112,6 +117,9 @@ func childInput(s string, standalone bool) (int, []int) {
 		case "nao", "nao obrigado", "nao obrigada", "nao teremos", "nao havera", "n", "nenhuma", "nenhum", "negativo", "nao tem", "nao temos", "sem", "nao vai", "nao vai ter":
 			return 0, nil
 		}
+	}
+	if pair := describedPair(s); len(pair) == 2 {
+		return 2, pair
 	}
 	original := s
 	s = roomsRE.ReplaceAllString(s, "")

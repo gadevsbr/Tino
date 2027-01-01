@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gadevsbr/tino/internal/assistente/hotelpolicy"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -83,7 +84,7 @@ func (c *Client) converseWithKey(ctx context.Context, request commercial.Dialogu
 	if request.Task == commercial.StayTask {
 		instructions = commercial.StayPrompt
 	}
-	body.Messages = append(body.Messages, chatMessage{Role: "system", Content: instructions}, chatMessage{Role: "user", Content: string(rawRequest)})
+	body.Messages = append(body.Messages, chatMessage{Role: "system", Content: instructions + "\n" + hotelpolicy.Instructions}, chatMessage{Role: "user", Content: string(rawRequest)})
 	body.ResponseFormat.Type = "json_object"
 	encoded, _ := json.Marshal(body)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(encoded))

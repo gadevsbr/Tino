@@ -21,7 +21,7 @@ func TestNaturalQuoteUsesValidatedDataAndDoesNotExecuteOperatorCommands(t *testi
 		if s.Adults != 2 || fmt.Sprint(s.Ages) != "[3]" {
 			t.Fatal(s)
 		}
-		return omnibees.Result{Text: "Preço confirmado: R$ 2.290,36", Categories: []omnibees.Category{{Key: "verified", Name: "Suíte verificada"}}}, nil
+		return omnibees.Result{Text: "Preço confirmado: R$ 2.290,36", Categories: []omnibees.Category{{Key: "interna", SourceKey: "quadruplo", Name: "Suíte interna", TotalCents: 229036}}}, nil
 	}
 	var result commercial.QuoteReply
 	for _, input := range []string{"orçamento", "dia dez de dezembro", "até dia doze", "para 01", "somos um casal", "uma criança", "minha filha tem três anos", "sim"} {
