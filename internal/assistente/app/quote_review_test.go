@@ -146,8 +146,11 @@ func TestReviewCommercialRoundTrip(t *testing.T) {
 func TestMinimumPackageRequiresNewReviewOnDateChange(t *testing.T) {
 	a, _ := testApp(t)
 	calls := 0
-	fetch := func(context.Context, omnibees.Search) (omnibees.Result, error) {
+	fetch := func(_ context.Context, s omnibees.Search) (omnibees.Result, error) {
 		calls++
+		if calls == 1 {
+			return omnibees.Result{}, &omnibees.StayIssue{Minimum: 4, SuggestedIn: s.CheckIn, SuggestedOut: s.CheckIn.AddDate(0, 0, 4)}
+		}
 		return omnibees.Result{Categories: []omnibees.Category{{Name: "Duplo"}}}, nil
 	}
 	send := func(body string) commercial.QuoteReply {
@@ -160,13 +163,16 @@ func TestMinimumPackageRequiresNewReviewOnDateChange(t *testing.T) {
 	for _, m := range []string{"orçamento", "30/12/2099", "04/01/2100", "1", "2", "0"} {
 		send(m)
 	}
-	if r := send("alterar saída para 01/01/2100"); calls != 0 || !strings.Contains(r.Text, "pacote mínimo") {
+	if r := send("alterar saída para 01/01/2100"); calls != 0 || !strings.Contains(r.Text, "Diárias: 2") {
 		t.Fatal(r)
 	}
-	if r := send("alterar saída para 04/01/2100"); calls != 0 || !strings.Contains(r.Text, "Diárias: 5") {
+	if r := send("sim"); calls != 1 || !strings.Contains(r.Text, "4 noites") {
 		t.Fatal(r)
 	}
-	if r := send("confirmo"); calls != 1 || r.Plan == nil {
+	if r := send("alterar saída para 04/01/2100"); calls != 1 || !strings.Contains(r.Text, "Diárias: 5") {
+		t.Fatal(r)
+	}
+	if r := send("confirmo"); calls != 2 || r.Plan == nil {
 		t.Fatal(r)
 	}
 }
@@ -231,7 +237,7 @@ func TestWhatsAppDatePair(t *testing.T) {
 			if body == "31/12/2099" && (!strings.Contains(r.Text, "*saída*") || strings.Contains(r.Text, "check-out")) {
 				t.Fatal(r.Text)
 			}
-			if body == pair && (!strings.Contains(r.Text, "4 diárias") || !strings.Contains(r.Text, "31/12/") || !strings.Contains(r.Text, "04/01/")) {
+			if body == pair && (!strings.Contains(r.Text, "*3 diárias*") || !strings.Contains(r.Text, "*quartos*") || !strings.Contains(r.Text, "*Saída:* 03/01/")) {
 				t.Fatalf("%d %s", i, r.Text)
 			}
 		}

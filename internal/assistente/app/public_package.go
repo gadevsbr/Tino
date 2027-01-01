@@ -1,32 +1,34 @@
 package app
 
 import (
+	"errors"
 	"fmt"
-	"time"
+	"strings"
+
+	"github.com/gadevsbr/tino/internal/assistente/omnibees"
 )
 
-const suggestStay = "PUBLIC_QUOTE_SUGGEST_STAY"
-
-// The hotel closed arrivals on this date only. Guests may still depart then.
-func closedArrival(in time.Time) bool {
-	return in.Year() == 2027 && in.Month() == time.January && in.Day() == 1
-}
-
-func alternativeStay(in, out time.Time) (string, string) {
-	start := in
-	reason := ""
-	if closedArrival(in) {
-		start = in.AddDate(0, 0, 1)
-		reason = "Não temos entrada em *01/01/2027*.\n"
+func stayProblem(err error, p publicQuotePayload) (string, string) {
+	var i *omnibees.StayIssue
+	if !errors.As(err, &i) {
+		return "Não consegui confirmar os valores nem a disponibilidade agora.", ""
 	}
-	label, min, short := packageRule(start, out)
-	if !short && reason == "" {
-		return "", ""
+	var reasons []string
+	if i.ClosedArrival {
+		reasons = append(reasons, "A *chegada* em "+p.CheckIn+" está fechada.")
 	}
-	end := out
-	if short {
-		end = start.AddDate(0, 0, min)
+	if i.ClosedDeparture {
+		reasons = append(reasons, "A *saída* em "+p.CheckOut+" está fechada.")
 	}
-	dates := start.Format("02/01/2006") + " a " + end.Format("02/01/2006")
-	return dates, fmt.Sprintf("%sO período exige um *pacote mínimo de %d diárias* (%s).\n\nPodemos usar *chegada em %s* e *saída em %s* para consultar os valores? Responda *sim*, envie outras datas ou digite *atendente*.", reason, min, label, start.Format("02/01/2006"), end.Format("02/01/2006"))
+	if i.Unavailable {
+		reasons = append(reasons, "Não há disponibilidade para essa quantidade de hóspedes no período solicitado.")
+	}
+	if i.Minimum > 0 && !i.ClosedArrival {
+		reasons = append(reasons, fmt.Sprintf("Para chegada em %s, o mínimo é de *%d noites*.", p.CheckIn, i.Minimum))
+	}
+	var dates string
+	if !i.SuggestedIn.IsZero() && i.SuggestedOut.After(i.SuggestedIn) {
+		dates = i.SuggestedIn.Format("02/01/2006") + " a " + i.SuggestedOut.Format("02/01/2006")
+	}
+	return strings.Join(reasons, " "), dates
 }

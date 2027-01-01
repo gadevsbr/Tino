@@ -184,6 +184,9 @@ func ExtractPrices(page string) (map[string]int64, error) {
 	}
 	visit(root)
 	if len(prices) == 0 {
+		if issue := restrictionFromPage(root); issue != nil {
+			return nil, issue
+		}
 		return nil, ErrNoPrices
 	}
 	return prices, nil

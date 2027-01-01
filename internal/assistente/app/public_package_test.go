@@ -2,8 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"github.com/gadevsbr/tino/internal/assistente/conversation"
 	"strings"
 	"testing"
 	"time"
@@ -11,30 +9,18 @@ import (
 	"github.com/gadevsbr/tino/internal/assistente/omnibees"
 )
 
-func TestArrivalClosureAndMinimum(t *testing.T) {
-	for _, tc := range [][3]string{
-		{"01/01/2027", "02/01/2027", "02/01/2027 a 04/01/2027"},
-		{"01/01/2027", "06/01/2027", "02/01/2027 a 06/01/2027"},
-		{"02/01/2027", "03/01/2027", "02/01/2027 a 04/01/2027"},
-		{"02/01/2027", "04/01/2027", ""},
-		{"28/12/2026", "01/01/2027", ""},
-		{"01/01/2028", "03/01/2028", ""},
-		{"01/02/2027", "02/02/2027", ""},
-	} {
-		in, _ := parseQuoteDate(tc[0])
-		out, _ := parseQuoteDate(tc[1])
-		dates, msg := alternativeStay(in, out)
-		if dates != tc[2] || strings.Contains(msg, "Não temos entrada") != (tc[0] == "01/01/2027") {
-			t.Fatal(tc, dates, msg)
-		}
-	}
-}
-func TestNoSearchUntilCorrectedStayReviewed(t *testing.T) {
+func TestReviewMotorRestriction(t *testing.T) {
 	a, _ := testApp(t)
 	calls := 0
 	fetch := func(_ context.Context, q omnibees.Search) (omnibees.Result, error) {
 		calls++
-		if q.Adults != 1 || len(q.Ages) != 1 || q.Ages[0] != 13 || q.CheckOut.Sub(q.CheckIn) != 48*time.Hour {
+		if q.Adults != 1 || len(q.Ages) != 1 || q.Ages[0] != 13 {
+			t.Fatal(q)
+		}
+		if calls == 1 {
+			return omnibees.Result{}, &omnibees.StayIssue{Minimum: 3, SuggestedIn: q.CheckIn, SuggestedOut: q.CheckIn.AddDate(0, 0, 3)}
+		}
+		if q.CheckOut.Sub(q.CheckIn) != 72*time.Hour {
 			t.Fatal(q)
 		}
 		return omnibees.Result{Categories: []omnibees.Category{{Name: "Duplo"}}}, nil
@@ -47,36 +33,38 @@ func TestNoSearchUntilCorrectedStayReviewed(t *testing.T) {
 		return r.Text
 	}
 	send("orçamento")
-	period := "02/01/2100 a 03/01/2100"
-	in, _ := parseQuoteDate("01/01/2027")
-	if publicCheckInAllowed(in, time.Now()) {
-		period = "01/01/2027 a 02/01/2027"
+	send("06/02/2099 a 07/02/2099 para 1 adulto e 1 criança de 13 anos")
+	if m := send("sim"); !strings.Contains(m, "3 noites") || !strings.Contains(m, "09/02/2099") || calls != 1 {
+		t.Fatal(m, calls)
 	}
-	if m := send(period + " para 1 adulto e 1 criança de 13 anos"); !strings.Contains(m, "2 diárias") || !strings.Contains(m, "04/01/") {
-		t.Fatal(m)
-	}
-	if m := send("sim"); !strings.Contains(m, "13 anos") || !strings.Contains(m, "Diárias: 2") || calls != 0 {
+	if m := send("sim"); !strings.Contains(m, "13 anos") || !strings.Contains(m, "Diárias: 3") || calls != 1 {
 		t.Fatal(m, calls)
 	}
 	send("sim")
-	if calls != 1 {
+	if calls != 2 {
 		t.Fatal(calls)
 	}
 }
 
-func TestOldPackageConfirmationCannotBypassMinimum(t *testing.T) {
-	a, _ := testApp(t)
-	ctx := context.Background()
-	data, _ := json.Marshal(publicQuotePayload{Rooms: 1, CurrentRoom: 1, RoomData: []publicRoom{{Adults: 1, Ages: []int{13}}}, CheckIn: "02/01/2100", CheckOut: "03/01/2100"})
-	for _, step := range []string{"PUBLIC_QUOTE_CONFIRM_PACKAGE", reviewStep} {
-		err := a.sessions.Save(ctx, conversation.Session{User: publicQuoteKey("a", step), Type: step, Status: conversation.Active, Payload: string(data)})
-		if err != nil {
-			t.Fatal(err)
+func TestCalendarReasonAndCorrections(t *testing.T) {
+	for _, test := range []struct {
+		err    error
+		reason string
+	}{
+		{&omnibees.StayIssue{ClosedArrival: true}, "*chegada*"},
+		{&omnibees.StayIssue{ClosedDeparture: true}, "*saída*"},
+		{&omnibees.StayIssue{Unavailable: true}, "Não há disponibilidade"},
+		{omnibees.ErrNoPrices, "Não consegui confirmar"},
+		{nil, "Não consegui confirmar"},
+	} {
+		a, _ := testApp(t)
+		fetch := func(_ context.Context, q omnibees.Search) (omnibees.Result, error) {
+			return omnibees.Result{}, test.err
 		}
-		for _, tc := range [][2]string{{"sim", "pacote mínimo"}, {"não", "nova *chegada*"}, {"02/01/2100 a 06/01/2100", "Diárias: 4"}} {
-			r, e := a.publicQuote(ctx, "a", step, tc[0], nil)
-			if e != nil || !strings.Contains(r.Text, tc[1]) || !strings.Contains(r.Text, "13 anos") {
-				t.Fatal(step, r, e)
+		for _, s := range []string{"orçamento", "02/01/2100 a 03/01/2100 para só um casal", "sim", "alterar saída para 06/01/2100"} {
+			r, e := a.publicQuote(context.Background(), "a", "b", s, fetch)
+			if e != nil || r.Plan != nil || !r.Active || s == "sim" && !strings.Contains(r.Text, test.reason) || strings.HasPrefix(s, "alterar") && !strings.Contains(r.Text, "Diárias: 4") {
+				t.Fatal(r, e)
 			}
 		}
 	}
