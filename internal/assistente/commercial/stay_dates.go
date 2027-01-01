@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/gadevsbr/tino/internal/assistente/utils"
 )
@@ -60,4 +61,33 @@ func LabelledDates(raw string) (in, out, rest string) {
 func hasDatePair(raw string) bool {
 	in, _, _ := LabelledDates(raw)
 	return in != ""
+}
+
+var relativeDay = regexp.MustCompile(`(?i)\b(?:depois\s+de\s+amanh[ãa]|amanh[ãa]|hoje)`)
+var stayContext = regexp.MustCompile(`\b(?:entrad[ao]|chegada|saida|saio|chego|check ?in|check ?out|quartos?|hospedagem|diarias?|pernoite|casal|adultos?|reservar|vagas?|disponibilidade|orcamento)\b`)
+var shortRelative = regexp.MustCompile(`^(?:(?:de|para|pra|ate|a|e|pro|dia|hoje|amanha|depois) ?)+$`)
+
+// Resolve calendar days in hotel time, independently of the Windows timezone.
+func RelativeStayDates(raw string, now time.Time) string {
+	if !relativeDay.MatchString(raw) {
+		return raw
+	}
+	normalized := utils.Normalize(raw)
+	if !stayContext.MatchString(normalized) && !shortRelative.MatchString(normalized) && !numericDate.MatchString(raw) {
+		return raw
+	}
+	if strings.Contains(" "+normalized+" ", " nao ") || strings.Contains(" "+normalized+" ", " ou ") {
+		return raw
+	}
+	today := hotelTime(now)
+	return relativeDay.ReplaceAllStringFunc(raw, func(word string) string {
+		n := 0
+		switch utils.Normalize(word) {
+		case "amanha":
+			n = 1
+		case "depois de amanha":
+			n = 2
+		}
+		return today.AddDate(0, 0, n).Format("02/01/2006")
+	})
 }

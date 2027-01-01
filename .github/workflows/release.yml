@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.8
+    VERSION: 0.32.9
 
 jobs:
   release:
@@ -90,6 +90,8 @@ jobs:
           Execute /caixa novamente para importar as despesas. O comando envia um PDF adicional com as despesas e os estornos identificados. O painel financeiro detalha cada saída e lista separadamente as despesas sem data do Bitz. O Tino avisa quando o total de despesas do resumo diverge dos itens encontrados.
 
           Novos orçamentos enviados em modo público podem receber até três lembretes após 1, 6 e 20 horas de silêncio, das 9h às 20h no horário do hotel. A sequência para com resposta, atendimento humano ou vencimento. Etapas atrasadas não são enviadas em bloco.
+
+          O orçamento entende hoje, amanhã e depois de amanhã no horário do hotel. As datas podem ser enviadas juntas ou em mensagens separadas, inclusive quando o hóspede informa apenas casal.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@

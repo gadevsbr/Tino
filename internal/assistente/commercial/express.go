@@ -38,5 +38,5 @@ func directQuote(message string) bool {
 		return false
 	}
 	dates, _ := StayInput(message)
-	return hasDatePair(message) || len(dates) >= 1 || availability.MatchString(t) || quoteWords.MatchString(t) || guestDetails.MatchString(t)
+	return hasDatePair(message) || len(dates) >= 1 || availability.MatchString(t) || quoteWords.MatchString(t) || hasGuestDetails(message)
 }

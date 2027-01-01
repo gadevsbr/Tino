@@ -628,6 +628,9 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		st.LastSeen = in.Now
 	}
 	text := strings.ToLower(strings.TrimSpace(in.Text))
+	if !st.Paused && !st.AwaitingProof && (idle || st.AwaitingChoice || st.QuoteActive || WantsCorrection(in.Text)) {
+		in.Text = RelativeStayDates(in.Text, in.Now)
+	}
 	guestMessage := in.Text
 	salutation := !in.Audio && !st.Paused && greetingOnly(text)
 	if salutation && !idle && st.ConfigEpoch == config.Epoch {

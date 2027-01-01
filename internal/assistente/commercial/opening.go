@@ -25,8 +25,10 @@ func (s *Service) Opening(ctx context.Context, account, contact string) bool {
 	st, err := s.load(ctx, account, contact)
 	return err == nil && !st.Paused && (st.LastSeen.IsZero() || time.Since(st.LastSeen) >= 24*time.Hour || st.AwaitingChoice)
 }
-func hasGuestDetails(text string) bool { return guestDetails.MatchString(utils.Normalize(text)) }
-func greetingOnly(text string) bool    { return greetings.MatchString(utils.Normalize(text)) }
+func hasGuestDetails(text string) bool {
+	return utils.Normalize(text) == "casal" || guestDetails.MatchString(utils.Normalize(text))
+}
+func greetingOnly(text string) bool { return greetings.MatchString(utils.Normalize(text)) }
 func WantsHuman(text string) bool {
 	t := utils.Normalize(text)
 	return humanRequest.MatchString(t) || otherTopic.MatchString(t)

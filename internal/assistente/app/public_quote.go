@@ -84,7 +84,7 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 	}
 	if session.Type == reviewStep || session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" {
 		var question string
-		text, question = p.resolveDays(text, session.Type == reviewStep)
+		text, question = p.resolveDays(commercial.RelativeStayDates(text, time.Now()), session.Type == reviewStep)
 		if question != "" {
 			return save(question)
 		}
@@ -146,6 +146,9 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		if adultsRE.MatchString(w) || coupleRE.MatchString(w) || roomsRE.MatchString(w) || kidsRE.MatchString(w) || peopleRE.MatchString(w) || (kidsRE.MatchString(p.PendingGuests) && ageRE.MatchString(w)) {
 			p.PendingGuests = strings.TrimSpace(p.PendingGuests + " " + w)
 			if len(dates) == 0 {
+				if p.CheckIn != "" {
+					return save("Qual é a data de *saída*?")
+				}
 				return save("Qual o dia da sua *chegada* e da sua *saída*?")
 			}
 		}

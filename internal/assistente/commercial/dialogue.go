@@ -23,12 +23,13 @@ type DialogueAnswer struct {
 }
 type AssistantFunc func(context.Context, DialogueRequest) (DialogueAnswer, error)
 
-func HotelToday() string {
+func HotelToday() string { return hotelTime(time.Now()).Format("02/01/2006") }
+func hotelTime(now time.Time) time.Time {
 	loc, err := time.LoadLocation("America/Sao_Paulo")
 	if err != nil {
 		loc = time.FixedZone("BRT", -3*60*60)
 	}
-	return time.Now().In(loc).Format("02/01/2006")
+	return now.In(loc)
 }
 
 // NormalizeDialogue proposes a single value. The owning state machine still
