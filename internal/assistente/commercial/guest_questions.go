@@ -42,6 +42,9 @@ func guestQuestion(message string, plan *QuotePlan, room int) string {
 
 // An explicit edit before category selection invalidates the old prices.
 func WantsCorrection(raw string) bool {
+	if hasDatePair(raw) {
+		return true
+	}
 	text := utils.Normalize(raw)
 	for _, prefix := range []string{"corrigir", "alterar", "mudar", "trocar", "editar", "quero alterar", "quero mudar", "preciso mudar", "na verdade", "ajustar", "nova entrada", "nova saida"} {
 		if text == prefix || strings.HasPrefix(text, prefix+" ") {

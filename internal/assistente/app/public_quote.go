@@ -20,6 +20,7 @@ type publicRoom struct {
 	Ages   []int `json:"ages"`
 }
 type publicQuotePayload struct {
+	Days                                            *pendingDays `json:"days,omitempty"`
 	PendingGuests                                   string
 	DraftRooms                                      []commercial.StayRoom `json:"draft_rooms,omitempty"`
 	Edit                                            string
@@ -80,6 +81,13 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 			return commercial.QuoteReply{}, e
 		}
 		return commercial.QuoteReply{Exact: true, DatePrompt: session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS", Text: prompt, Active: true}, nil
+	}
+	if session.Type == reviewStep || session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" {
+		var question string
+		text, question = p.resolveDays(text, session.Type == reviewStep)
+		if question != "" {
+			return save(question)
+		}
 	}
 	if session.Type == reviewStep {
 		return a.editReview(ctx, session, p, text, fetch)

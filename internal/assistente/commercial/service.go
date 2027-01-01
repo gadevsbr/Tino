@@ -844,7 +844,7 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 			var fed bool
 			if q.DatePrompt {
 				dates, _ := StayInput(guestMessage)
-				if len(dates) > 0 || hasGuestDetails(guestMessage) || strings.Contains(strings.ToLower(guestMessage), "casal") {
+				if hasDatePair(guestMessage) || len(dates) > 0 || hasGuestDetails(guestMessage) || strings.Contains(strings.ToLower(guestMessage), "casal") {
 					q, e = s.runQuote(ctx, in.Account, in.Contact, guestMessage)
 					fed = true
 				}
