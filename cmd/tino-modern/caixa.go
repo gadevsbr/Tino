@@ -49,6 +49,42 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("não consegui puxar o caixa %d: %v. Se o caixa trocou, manda /caixa com o link novo", cashID, err)
 	}
+	days, opening, undated := splitCashReport(report)
+	if len(days) == 0 {
+		return nil, nil, "", fmt.Errorf("relatório do caixa %d veio sem movimentações com data", cashID)
+	}
+	var net int64
+	var names []string
+	savedDays := 0
+	var pdfs [][]byte
+	for _, day := range days {
+		date := day.Date
+		pdf, err := cash.PDF(day, time.Local)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		if saved, err := runtime.cash.ReplaceImportedDay(ctx, day, cash.BitzActor); err != nil {
+			return nil, nil, "", fmt.Errorf("erro ao salvar caixa de %s: %w", date, err)
+		} else if saved {
+			savedDays++
+		}
+		net += day.NetCents()
+		t, _ := time.Parse("2006-01-02", date)
+		names = append(names, t.Format("02-01-2006")+".pdf")
+		pdfs = append(pdfs, pdf)
+	}
+	caption := fmt.Sprintf("💰 Caixa %s (aberto em %s): %d folha(s), uma por dia. Salvo no analítico: %d dia(s).", report.Code, report.Opened, len(pdfs), savedDays)
+	pending := cash.Day{Exits: undated}
+	caption += fmt.Sprintf("\nAbertura do caixa Bitz: %s. Movimento líquido dos dias: %s.", cash.Money(opening), cash.Money(net))
+	if len(undated) > 0 {
+		caption += fmt.Sprintf("\n%d despesa(s) sem data no Bitz (%s), descontadas só no consolidado, fora do painel diário.", len(undated), cash.Money(pending.ExitTotal()))
+	}
+	caption += "\nSaldo consolidado do Bitz: " + cash.Money(opening+net-pending.ExitTotal())
+	return names, pdfs, caption, nil
+}
+
+// The Bitz opening belongs to the whole report, never to a payment method.
+func splitCashReport(report bitz.CashReport) ([]cash.Day, int64, []cash.Movement) {
 	opening := int64(0)
 	for _, row := range report.Rows {
 		if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(row[0]), ":"), "saldo inicial") {
@@ -63,11 +99,16 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 		}
 		value := parseBRL(move.Cells[len(move.Cells)-1])
 		desc := moveDescription(move)
-		if move.Section == "Despesas" {
+		expense := move.Section == "Despesas"
+		if expense && value < 0 {
+			value = -value
+		}
+		m := moveDateRE.FindStringSubmatch(strings.TrimSpace(move.Cells[0]))
+		if m == nil && expense {
 			undated = append(undated, cash.Movement{Kind: "saida", Method: "DINHEIRO", Description: desc + " (sem data no Bitz)", Cents: value})
 			continue
 		}
-		m := moveDateRE.FindStringSubmatch(move.Cells[0])
+
 		if m == nil {
 			continue
 		}
@@ -81,38 +122,22 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 			day = &cash.Day{Date: date}
 			days[date] = day
 		}
+		if expense {
+			day.Exits = append(day.Exits, cash.Movement{Kind: "saida", Description: desc, Cents: value})
+			continue
+		}
 		day.Entries = append(day.Entries, cash.Movement{Kind: "entrada", Method: moveMethod(move.Cells), Description: desc, Cents: value})
-	}
-	if len(days) == 0 {
-		return nil, nil, "", fmt.Errorf("relatório do caixa %d veio sem movimentações com data", cashID)
 	}
 	dates := make([]string, 0, len(days))
 	for date := range days {
 		dates = append(dates, date)
 	}
 	sort.Strings(dates)
-	// Undated exits land on the last sheet, like the manual sheets.
-	days[dates[len(dates)-1]].Exits = append(days[dates[len(dates)-1]].Exits, undated...)
-	var names []string
-	savedDays := 0
-	var pdfs [][]byte
+	ordered := make([]cash.Day, 0, len(dates))
 	for _, date := range dates {
-		day := days[date]
-		day.OpeningCents = opening
-		pdf, err := cash.PDF(*day, time.Local)
-		if err != nil {
-			return nil, nil, "", err
-		}
-		if saved, err := runtime.cash.ReplaceImportedDay(ctx, *day, "bitz-caixa"); err == nil && saved {
-			savedDays++
-		}
-		opening = day.FinalCents()
-		t, _ := time.Parse("2006-01-02", date)
-		names = append(names, t.Format("02-01-2006")+".pdf")
-		pdfs = append(pdfs, pdf)
+		ordered = append(ordered, *days[date])
 	}
-	caption := fmt.Sprintf("💰 Caixa %s (aberto em %s): %d folha(s), uma por dia. Salvo no analítico: %d dia(s).", report.Code, report.Opened, len(pdfs), savedDays)
-	return names, pdfs, caption, nil
+	return ordered, opening, undated
 }
 
 func moveMethod(cells []string) string {
@@ -142,7 +167,7 @@ func moveDescription(move bitz.CashMove) string {
 		section = "Recebimento"
 	}
 	if section == "Despesas" && len(cells) >= 3 {
-		return cells[2]
+		return cells[len(cells)-2]
 	}
 	return section + uh
 }

@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.3
+    VERSION: 0.32.4
 
 jobs:
   release:
@@ -87,7 +87,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          A nova saudação do setor de reservas pede datas de entrada e saída, quantidade de quartos, pessoas por quarto e idades das crianças. O Tino reúne as mensagens iniciais de cada hóspede após 5 segundos de silêncio, com limite de 12 segundos desde a primeira mensagem. Cumprimentos repetidos não acionam a transferência para um atendente. O orçamento aproveita datas e dados dos hóspedes enviados em sequência. Se a equipe assumir a conversa, o Tino cancela a resposta pendente.
+          O /caixa separa os recebimentos de cada dia por dinheiro, cartão e PIX. A abertura do Bitz e as despesas sem data ficam no consolidado do comando. O painel financeiro mostra os valores diários e calcula o saldo do período sem duplicar fechamentos. Execute /caixa novamente para gerar os PDFs atualizados.
+
+          O orçamento interpreta melhor datas de chegada e saída, hóspedes por quarto, casais, crianças numeradas e idades em anos e meses. O Tino pede o mês quando faltam dados e diferencia tipos de cama de quantidade de hóspedes. Fluxo validado em 100 cenários simulados.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@

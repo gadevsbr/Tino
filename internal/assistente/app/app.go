@@ -999,10 +999,10 @@ func cashRangeSummary(days []cash.Day) string {
 	for _, d := range days {
 		entries += d.EntryTotal()
 		exits += d.ExitTotal()
-		final += d.FinalCents()
+		final += d.NetCents()
 		lines = append(lines, fmt.Sprintf("• %s — entradas %s | saídas %s | final %s", d.Date, cash.Money(d.EntryTotal()), cash.Money(d.ExitTotal()), cash.Money(d.FinalCents())))
 	}
-	return "📊 HISTÓRICO FINANCEIRO\n\n" + strings.Join(lines, "\n") + fmt.Sprintf("\n\nTotal entradas: %s\nTotal saídas: %s\nSoma dos fechamentos: %s", cash.Money(entries), cash.Money(exits), cash.Money(final))
+	return "📊 HISTÓRICO FINANCEIRO\n\n" + strings.Join(lines, "\n") + fmt.Sprintf("\n\nTotal entradas: %s\nTotal saídas: %s\nSaldo consolidado com abertura: %s", cash.Money(entries), cash.Money(exits), cash.Money(days[0].OpeningCents+final))
 }
 
 func cashMovementLine(m cash.Movement) string {

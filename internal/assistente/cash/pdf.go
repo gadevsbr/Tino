@@ -44,7 +44,7 @@ func writeRangeSummary(p *fpdf.Fpdf, days []Day) {
 	p.SetFont("Arial", "B", 14)
 	p.CellFormat(186, 12, tr("RESUMO DO CAIXA - "+formatDate(days[0].Date)+" a "+formatDate(days[len(days)-1].Date)), "", 1, "L", false, 0, "")
 	p.SetFont("Arial", "B", 8)
-	for _, heading := range []string{"DATA", "ENTRADAS", "SAÍDAS", "CAIXA FINAL"} {
+	for _, heading := range []string{"DATA", "ENTRADAS", "SAÍDAS", "LÍQUIDO DO DIA"} {
 		p.CellFormat(46.5, 8, tr(heading), "1", 0, "C", false, 0, "")
 	}
 	p.Ln(-1)
@@ -53,11 +53,11 @@ func writeRangeSummary(p *fpdf.Fpdf, days []Day) {
 	for _, day := range days {
 		entries += day.EntryTotal()
 		exits += day.ExitTotal()
-		final += day.FinalCents()
-		cashTotal += day.FinalMethodTotal("DINHEIRO")
-		cardTotal += day.FinalMethodTotal("CARTAO")
-		pixTotal += day.FinalMethodTotal("PIX")
-		for _, value := range []string{formatDate(day.Date), Money(day.EntryTotal()), Money(day.ExitTotal()), Money(day.FinalCents())} {
+		final += day.NetCents()
+		cashTotal += day.MethodTotal("DINHEIRO")
+		cardTotal += day.MethodTotal("CARTAO")
+		pixTotal += day.MethodTotal("PIX")
+		for _, value := range []string{formatDate(day.Date), Money(day.EntryTotal()), Money(day.ExitTotal()), Money(day.NetCents())} {
 			p.CellFormat(46.5, 7, tr(value), "1", 0, "C", false, 0, "")
 		}
 		p.Ln(-1)
@@ -67,7 +67,8 @@ func writeRangeSummary(p *fpdf.Fpdf, days []Day) {
 		p.CellFormat(46.5, 8, tr(value), "1", 0, "C", false, 0, "")
 	}
 	p.Ln(12)
-	p.CellFormat(186, 7, tr(fmt.Sprintf("Fechamentos por método: Dinheiro %s | Cartão %s | PIX %s", Money(cashTotal), Money(cardTotal), Money(pixTotal))), "", 1, "L", false, 0, "")
+	p.CellFormat(186, 7, tr("Abertura do período: "+Money(days[0].OpeningCents)+" | Saldo consolidado: "+Money(days[0].OpeningCents+final)), "", 1, "L", false, 0, "")
+	p.CellFormat(186, 7, tr(fmt.Sprintf("Entradas por método: Dinheiro %s | Cartão %s | PIX %s", Money(cashTotal), Money(cardTotal), Money(pixTotal))), "", 1, "L", false, 0, "")
 }
 
 func writeDay(p *fpdf.Fpdf, day Day, location *time.Location) {
@@ -150,9 +151,13 @@ func writeDay(p *fpdf.Fpdf, day Day, location *time.Location) {
 	p.SetTextColor(220, 0, 0)
 	p.SetFont("Arial", "B", 9)
 	p.CellFormat(186, 7, tr("CAIXA FINAL: "+Money(day.FinalCents())), "", 1, "L", false, 0, "")
+	if day.OpeningCents != 0 {
+		p.SetFont("Arial", "", 8)
+		p.CellFormat(186, 5, tr("Dinheiro em caixa após saídas, com abertura: "+Money(day.FinalMethodTotal("DINHEIRO"))), "", 1, "L", false, 0, "")
+	}
 	p.SetTextColor(0, 0, 0)
 	p.SetFont("Arial", "B", 7)
-	p.CellFormat(186, 6, tr(fmt.Sprintf("DINHEIRO: %s   |   CARTÃO: %s   |   PIX: %s", Money(day.FinalMethodTotal("DINHEIRO")), Money(day.FinalMethodTotal("CARTAO")), Money(day.FinalMethodTotal("PIX")))), "1", 1, "C", false, 0, "")
+	p.CellFormat(186, 6, tr(fmt.Sprintf("RECEBIDO NO DIA   |   DINHEIRO: %s   |   CARTÃO: %s   |   PIX: %s", Money(day.MethodTotal("DINHEIRO")), Money(day.MethodTotal("CARTAO")), Money(day.MethodTotal("PIX")))), "1", 1, "C", false, 0, "")
 	p.SetTextColor(80, 80, 80)
 	p.SetFont("Arial", "I", 7)
 	p.CellFormat(186, 5, tr("Gerado em "+time.Now().In(location).Format("02/01/2006 às 15:04")), "", 1, "R", false, 0, "")

@@ -26,6 +26,29 @@ func countPtr(n int) *int { return &n }
 // or explicitly described the occupants. Unknown children stay unknown.
 func localRooms(w string) []commercial.StayRoom {
 	rooms := quantity(roomsRE, w)
+	if rooms >= 2 && rooms <= 6 {
+		labels := roomLabel.FindAllStringSubmatchIndex(w, -1)
+		if len(labels) == rooms {
+			var result []commercial.StayRoom
+			for j, m := range labels {
+				if w[m[2]:m[3]] != strconv.Itoa(j+1) {
+					return nil
+				}
+				end := len(w)
+				if j+1 < rooms {
+					end = labels[j+1][0]
+				}
+				part := w[m[4]:end]
+				adults := quantity(adultsRE, part)
+				n, ages := childInput(part, false)
+				if adults < 1 || adults > 5 || n < 0 || n > 5-adults || len(ages) != n {
+					return nil
+				}
+				result = append(result, commercial.StayRoom{Adults: adults, Children: countPtr(n), Ages: ages})
+			}
+			return result
+		}
+	}
 	if rooms == 2 && eachCouple.MatchString(w) && strings.Contains(w, "1 com crianca de ") {
 		if m := ageRE.FindAllStringSubmatch(w, -1); len(m) == 1 && strings.HasPrefix(m[0][2], "ano") {
 			age, err := strconv.Atoi(m[0][1])

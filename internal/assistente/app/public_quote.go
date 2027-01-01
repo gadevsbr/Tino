@@ -275,6 +275,9 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 					return a.advancePublicRoom(ctx, session, p)
 				}
 				session.Type = "PUBLIC_QUOTE_ROOM_AGES"
+				if len(ages) > 0 {
+					return save("Qual a *idade* da criança que falta?")
+				}
 			}
 			if n == 1 {
 				return save("Qual a *idade* da criança?")

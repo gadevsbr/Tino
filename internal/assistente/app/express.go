@@ -42,7 +42,16 @@ func words(raw string) string {
 			parts[i] = "5"
 		}
 	}
-	return strings.Join(parts, " ")
+	s := bedType.ReplaceAllString(strings.Join(parts, " "), " ")
+	s = strings.Join(strings.Fields(s), " ")
+	if solo.MatchString(s) {
+		return "so 1 adulto"
+	}
+	if m := couples.FindStringSubmatch(s); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return strings.Replace(s, m[1]+" casais", strconv.Itoa(2*n)+" adultos", 1)
+	}
+	return s
 }
 func quantity(re *regexp.Regexp, s string) int {
 	if m := re.FindStringSubmatch(s); m != nil {
@@ -63,7 +72,13 @@ func naturalAges(s string, expected int) []int {
 	if negativeNumber.MatchString(s) {
 		return nil
 	}
-	s = utils.Normalize(s)
+	s = ageText(utils.Normalize(s), expected)
+	if s == "" {
+		return nil
+	}
+	for i, v := range []string{"zero", "um", "dois", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete"} {
+		s = strings.TrimSpace(strings.ReplaceAll(" "+s+" ", " "+v+" ", " "+strconv.Itoa(i)+" "))
+	}
 	if ageListRE.MatchString(s + " ") {
 		if ages, ok := parseAges(strings.Join(reviewNumber.FindAllString(s, -1), " "), expected); ok {
 			return ages
@@ -132,6 +147,11 @@ func childInput(s string, standalone bool) (int, []int) {
 	if ages := naturalAges(s, n); len(ages) == n {
 		return n, ages
 	}
+	if n == 2 && oneKnown.MatchString(s) && len(ageRE.FindAllString(s, -1)) == 1 {
+		if m := ageRE.FindString(s); m != "" {
+			return n, naturalAges(m, 1)
+		}
+	}
 	if n == 2 && (twins || (kidsRE.MatchString(original) && strings.HasSuffix(s, " anos"))) && len(reviewNumber.FindAllString(s, -1)) == 1 {
 		if ages := naturalAges(s, 1); len(ages) == 1 {
 			return n, []int{ages[0], ages[0]}
@@ -139,3 +159,30 @@ func childInput(s string, standalone bool) (int, []int) {
 	}
 	return n, nil
 }
+
+// Bed types are preferences, not evidence of occupancy.
+var bedType = regexp.MustCompile(`\b(?:\d+ )?camas?(?: de)? (?:casal|solteiro)\b`)
+var bedCount = regexp.MustCompile(`\b(?:quero |com )?\d+ camas?\b`)
+var numberedChild = regexp.MustCompile(`\bcrianca (\d+) (?:de )?(\d+) (anos?|meses|mes)\b`)
+var compoundAge = regexp.MustCompile(`\b(\d+) anos? e (?:[0-9]|10|11) (?:mes|meses)\b`)
+var roomLabel = regexp.MustCompile(`\bquarto ([1-6]) (?:com )?(\d+) adultos?\b`)
+
+func ageText(s string, n int) string {
+	s = compoundAge.ReplaceAllString(s, "${1} anos")
+	if m := numberedChild.FindAllStringSubmatch(s, -1); len(m) > 0 {
+		if len(m) != n {
+			return ""
+		}
+		for j, x := range m {
+			if x[1] != strconv.Itoa(j+1) {
+				return ""
+			}
+		}
+		s = numberedChild.ReplaceAllString(s, "${2} ${3}")
+	}
+	return strings.TrimSpace(bedCount.ReplaceAllString(s, " "))
+}
+
+var solo = regexp.MustCompile(`^(?:a |ate )?(?:vou |estarei |viajo |irei )?(?:sozinh[oa]|so eu|apenas eu)$`)
+var couples = regexp.MustCompile(`\b([1-5]) casais\b`)
+var oneKnown = regexp.MustCompile(`\b(?:outr[ao]|segund[ao]) (?:eu )?(?:nao sei|nao lembro|nao tenho certeza|vou ver)\b`)

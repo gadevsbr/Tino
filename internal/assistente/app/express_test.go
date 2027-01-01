@@ -32,6 +32,9 @@ func TestExpressThroughCommercial(t *testing.T) {
 		messages []string
 		want     string
 	}{
+		{[]string{period + "\n1 quarto com 1 cama de casal e 1 de solteiro para 1 casal e 2 crianças\nCriança 1: 8 anos\nCriança 2: 1 ano e 8 meses (dorme na cama conosco)"}, "2 adultos, 2 crianças (8 anos, 1 ano)"},
+		{[]string{period + " um casal e duas crianças de cinco e oito anos"}, "5 anos, 8 anos"},
+		{[]string{period + " 2 adultos e um bebê de 8 meses"}, "0 anos"},
 		{[]string{commercial.JoinOpening([]string{"Oi", "Bom dia", "Queria um orçamento", "10/02/2099", "15/02/2099", "2 adultos", "uma criança de 5 anos"})}, "5 anos"},
 		{[]string{"Oi", "Bom dia", "Tudo bem?", "10/02/2099", "15/02/2099", "só um casal"}, "sem crianças"},
 		{[]string{"Oi", "Bom dia", "2 adultos", period, "não"}, "sem crianças"},

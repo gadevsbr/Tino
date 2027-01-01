@@ -16,7 +16,13 @@ import (
 	"go.mau.fi/whatsmeow/types"
 )
 
+type FinanceDayDTO struct {
+	Date                                                            string
+	CashCents, CardCents, PixCents, EntryCents, ExitCents, NetCents int64
+}
+
 type FinanceDTO struct {
+	Daily                                             []FinanceDayDTO
 	From, To, Label                                   string
 	OpeningCents, EntryCents, ExitCents, BalanceCents int64
 	CashCents, PixCents, CardCents                    int64
@@ -69,32 +75,7 @@ func (a *App) FinanceDashboard(from, to string) (FinanceDTO, error) {
 	if err != nil {
 		return FinanceDTO{}, err
 	}
-	result := FinanceDTO{From: from, To: to, Label: periodLabel(from, to), Days: len(days)}
-	for index, day := range days {
-		if index == 0 {
-			result.OpeningCents = day.OpeningCents
-		}
-		dayBalance := day.OpeningCents
-		for _, item := range day.Entries {
-			result.EntryCents += item.Cents
-			dayBalance += item.Cents
-			result.Movements++
-			switch item.Method {
-			case "DINHEIRO":
-				result.CashCents += item.Cents
-			case "PIX":
-				result.PixCents += item.Cents
-			case "CARTAO":
-				result.CardCents += item.Cents
-			}
-		}
-		for _, item := range day.Exits {
-			result.ExitCents += item.Cents
-			dayBalance -= item.Cents
-			result.Movements++
-		}
-		result.BalanceCents = dayBalance
-	}
+	result := financeSummary(from, to, days)
 	receipts, err := r.cash.ReceiptsRange(a.ctx, from, to)
 	if err != nil {
 		return FinanceDTO{}, err
@@ -342,4 +323,23 @@ func safeOperationalPath(root, relative string) (string, error) {
 		return "", errors.New("caminho do comprovante inválido")
 	}
 	return path, nil
+}
+
+func financeSummary(from, to string, days []cash.Day) FinanceDTO {
+	result := FinanceDTO{From: from, To: to, Label: periodLabel(from, to), Days: len(days)}
+	if len(days) > 0 {
+		result.OpeningCents = days[0].OpeningCents
+	}
+	for _, day := range days {
+		row := FinanceDayDTO{Date: day.Date, CashCents: day.MethodTotal("DINHEIRO"), CardCents: day.MethodTotal("CARTAO"), PixCents: day.MethodTotal("PIX"), EntryCents: day.EntryTotal(), ExitCents: day.ExitTotal(), NetCents: day.NetCents()}
+		result.Daily = append(result.Daily, row)
+		result.Movements += len(day.Entries) + len(day.Exits)
+		result.CashCents += row.CashCents
+		result.CardCents += row.CardCents
+		result.PixCents += row.PixCents
+		result.EntryCents += row.EntryCents
+		result.ExitCents += row.ExitCents
+	}
+	result.BalanceCents = result.OpeningCents + result.EntryCents - result.ExitCents
+	return result
 }
