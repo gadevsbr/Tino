@@ -16,7 +16,7 @@ const adultQuestion = "Quantos *adultos* ficarão neste quarto? Pode incluir as 
 var (
 	adultsRE  = regexp.MustCompile(`\b(\d+) adultos?\b`)
 	roomsRE   = regexp.MustCompile(`\b(\d+) quartos?\b`)
-	peopleRE  = regexp.MustCompile(`\b\d+ (?:pessoas?|hospedes?)\b`)
+	peopleRE  = regexp.MustCompile(`\b(\d+) (?:pessoas?|hospedes?)\b`)
 	coupleRE  = regexp.MustCompile(`\b(?:1 )?casal\b`)
 	onlyRE    = regexp.MustCompile(`\b(?:so|apenas|somente) (?:nos 2|(?:1 )?casal|(?:\d+ )?adultos?)\b|\b(?:sem|nenhuma|nao tem|nao temos) (?:criancas?|filhos?)\b`)
 	kidsRE    = regexp.MustCompile(`\b(\d+) (?:criancas?|filh[oa]s?|menin[oa]s?|bebes?)\b`)

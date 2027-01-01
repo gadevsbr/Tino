@@ -20,6 +20,17 @@ func (ai *AIService) Converse(ctx context.Context, request commercial.DialogueRe
 	clone.Endpoint = strings.TrimSuffix(ai.Endpoint, "/reply") + "/conversation"
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	// The deployed /conversation schema accepts one scalar per step.
+	// Use the Worker's existing /reply route for a complete stay.
+	if request.Task == commercial.StayTask {
+		data, _ := json.Marshal(map[string]string{"hoje": request.Today, "fala": request.Message})
+		content, err := ai.Complete(ctx, map[string]any{"messages": []map[string]string{{"role": "user", "content": commercial.StayPrompt + "\n" + string(data)}}})
+		if err != nil {
+			return commercial.DialogueAnswer{}, err
+		}
+		CommercialAICalls.Add(1)
+		return commercial.StayAnswer(content)
+	}
 	content, err := clone.Complete(ctx, request)
 	if err != nil {
 		return commercial.DialogueAnswer{}, err

@@ -2,12 +2,12 @@ package guestai
 
 import (
 	"bytes"
-	"mime/multipart"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"regexp"
 	"strings"
@@ -65,6 +65,10 @@ func (c *Client) Converse(ctx context.Context, request commercial.DialogueReques
 	if err != nil || !cfg.Enabled || key == "" {
 		return commercial.DialogueAnswer{}, errors.New("Groq desativado")
 	}
+	return c.converseWithKey(ctx, request, cfg.Model, key)
+}
+
+func (c *Client) converseWithKey(ctx context.Context, request commercial.DialogueRequest, model, key string) (commercial.DialogueAnswer, error) {
 	request.Message = redactPII(request.Message)
 	rawRequest, err := json.Marshal(request)
 	if err != nil {
@@ -74,8 +78,12 @@ func (c *Client) Converse(ctx context.Context, request commercial.DialogueReques
 		return commercial.DialogueAnswer{}, errors.New("mensagem acima do limite Groq")
 	}
 	var body chatRequest
-	body.Model, body.Temperature = cfg.Model, 0
-	body.Messages = append(body.Messages, chatMessage{Role: "system", Content: systemPrompt}, chatMessage{Role: "user", Content: string(rawRequest)})
+	body.Model, body.Temperature = model, 0
+	instructions := systemPrompt
+	if request.Task == commercial.StayTask {
+		instructions = commercial.StayPrompt
+	}
+	body.Messages = append(body.Messages, chatMessage{Role: "system", Content: instructions}, chatMessage{Role: "user", Content: string(rawRequest)})
 	body.ResponseFormat.Type = "json_object"
 	encoded, _ := json.Marshal(body)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(encoded))
@@ -99,6 +107,9 @@ func (c *Client) Converse(ctx context.Context, request commercial.DialogueReques
 	var envelope chatResponse
 	if err = json.Unmarshal(raw, &envelope); err != nil || len(envelope.Choices) == 0 {
 		return commercial.DialogueAnswer{}, errors.New("resposta Groq invÃ¡lida")
+	}
+	if request.Task == commercial.StayTask {
+		return commercial.StayAnswer(envelope.Choices[0].Message.Content)
 	}
 	var answer commercial.DialogueAnswer
 	if err = json.Unmarshal([]byte(envelope.Choices[0].Message.Content), &answer); err != nil {

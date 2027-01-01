@@ -38,3 +38,19 @@ func TestConverseProtectsKeyRedactsPIIAndParsesDialogue(t *testing.T) {
 		t.Fatalf("answer=%+v err=%v", answer, err)
 	}
 }
+
+func TestGroqStay(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req chatRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 || req.Messages[0].Content != commercial.StayPrompt {
+			t.Error("invalid stay prompt")
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"quartos\":[{\"adultos\":2,\"criancas\":1,\"idades\":[7]}]}"}}]}`))
+	}))
+	defer server.Close()
+	c := Client{endpoint: server.URL, httpClient: server.Client()}
+	a, e := c.converseWithKey(context.Background(), commercial.StayRequest("um casal e um filho de 7 anos"), DefaultModel, "test-secret")
+	if e != nil || !a.Understood {
+		t.Fatal(a, e)
+	}
+}

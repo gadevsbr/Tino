@@ -21,6 +21,7 @@ type publicRoom struct {
 }
 type publicQuotePayload struct {
 	PendingGuests                                   string
+	DraftRooms                                      []commercial.StayRoom `json:"draft_rooms,omitempty"`
 	Edit                                            string
 	EditRoom, EditChildren                          int
 	Rooms, CurrentRoom, CurrentAdults, ExpectedAges int
@@ -103,11 +104,38 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 			return a.review(ctx, session, p, "")
 		}
 	}
+	collectingRooms := session.Type == "PUBLIC_QUOTE_ROOMS" || session.Type == "PUBLIC_QUOTE_ROOM_ADULTS" && p.Rooms == 1
+	if session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" || collectingRooms {
+		if collectingRooms && p.PendingGuests != "" {
+			if _, err := strconv.Atoi(strings.TrimSpace(text)); err == nil {
+				text += " adultos"
+			}
+			if peopleRE.MatchString(p.PendingGuests) {
+				text = p.PendingGuests + " " + text
+			} else {
+				text = text + " " + p.PendingGuests
+			}
+			p.PendingGuests = ""
+		}
+		text = a.intake(ctx, &p, text)
+		if len(p.DraftRooms) > 0 {
+			if collectingRooms {
+				p.Rooms = len(p.DraftRooms)
+				return a.nextRoom(ctx, session, p)
+			}
+			if ds, _ := commercial.StayInput(text); len(ds) == 0 {
+				if p.CheckIn != "" {
+					return save("Qual é a data de *saída*?")
+				}
+				return save("Quais são as datas de *entrada* e *saída*?")
+			}
+		}
+	}
 	fromDates := false
 	if session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" {
 		dates, rest := commercial.StayInput(text)
 		w := words(rest)
-		if adultsRE.MatchString(w) || coupleRE.MatchString(w) || roomsRE.MatchString(w) || kidsRE.MatchString(w) || peopleRE.MatchString(w) {
+		if adultsRE.MatchString(w) || coupleRE.MatchString(w) || roomsRE.MatchString(w) || kidsRE.MatchString(w) || peopleRE.MatchString(w) || (kidsRE.MatchString(p.PendingGuests) && ageRE.MatchString(w)) {
 			p.PendingGuests = strings.TrimSpace(p.PendingGuests + " " + w)
 			if len(dates) == 0 {
 				return save("Qual o dia da sua *chegada* e da sua *saída*?")
@@ -138,6 +166,10 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 			session.Type = "PUBLIC_QUOTE_ROOMS"
 			text, p.PendingGuests = p.PendingGuests, ""
 			fromDates = true
+			if len(p.DraftRooms) > 0 {
+				p.Rooms = len(p.DraftRooms)
+				return a.nextRoom(ctx, session, p)
+			}
 			if text == "" {
 				return save(stayDates(in, out))
 			}
@@ -153,10 +185,19 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		if negativeNumber.MatchString(text) || len(adultsRE.FindAllString(w, -1)) > 1 || len(roomsRE.FindAllString(w, -1)) > 1 {
 			return save("Confira as quantidades de adultos e quartos.")
 		}
+		if total := quantity(peopleRE, w); total >= 0 && adults >= 0 && rooms <= 1 {
+			n := quantity(kidsRE, w)
+			if adults > total || n >= 0 && adults+n != total {
+				return save("Confira a quantidade de hóspedes. O total precisa bater com a soma de adultos e crianças. Quantos adultos e crianças vão se hospedar?")
+			}
+		}
+		if adults < 0 && rooms <= 1 && kidsRE.MatchString(w) && !peopleRE.MatchString(w) && session.Type == "PUBLIC_QUOTE_ROOMS" {
+			p.PendingGuests = w
+			return save("Quantos *adultos* vão se hospedar com as crianças?")
+		}
 		if adults < 0 && peopleRE.MatchString(w) && rooms < 1 {
-			if session.Type == "PUBLIC_QUOTE_ROOMS" {
-				p.Rooms = 1
-				session.Type = "PUBLIC_QUOTE_ROOM_ADULTS"
+			if collectingRooms {
+				p.PendingGuests = peopleRE.FindString(w)
 			}
 			return save("Quantos são *adultos*? Se houver *crianças*, inclua as idades.")
 		}
@@ -358,17 +399,46 @@ func (a *App) advancePublicRoom(ctx context.Context, session conversation.Sessio
 	return a.nextRoom(ctx, session, p)
 }
 func (a *App) nextRoom(ctx context.Context, session conversation.Session, p publicQuotePayload) (commercial.QuoteReply, error) {
+	for len(p.RoomData) < len(p.DraftRooms) {
+		r := p.DraftRooms[len(p.RoomData)]
+		p.CurrentRoom = len(p.RoomData) + 1
+		p.CurrentAdults = r.Adults
+		if r.Children == nil {
+			session.Type = "PUBLIC_QUOTE_ROOM_CHILDREN"
+			return a.saveDraftRoom(ctx, session, p, childQuestion)
+		}
+		if len(r.Ages) < *r.Children {
+			p.ExpectedAges = *r.Children
+			p.CurrentAges = r.Ages
+			session.Type = "PUBLIC_QUOTE_ROOM_AGES"
+			missing := p.ExpectedAges - len(p.CurrentAges)
+			prompt := "Qual é a *idade* da criança que falta?"
+			if missing > 1 {
+				prompt = fmt.Sprintf("Quais são as *idades* das %d crianças que faltam?", missing)
+			}
+			return a.saveDraftRoom(ctx, session, p, prompt)
+		}
+		p.RoomData = append(p.RoomData, publicRoom{Adults: r.Adults, Ages: r.Ages})
+		p.CurrentAdults = 0
+	}
+	p.DraftRooms = nil
 	if len(p.RoomData) < p.Rooms {
 		p.CurrentRoom = len(p.RoomData) + 1
 		session.Type = "PUBLIC_QUOTE_ROOM_ADULTS"
-		data, _ := json.Marshal(p)
-		session.Payload = string(data)
-		if err := a.sessions.Save(ctx, session); err != nil {
-			return commercial.QuoteReply{}, err
-		}
-		return commercial.QuoteReply{Text: roomPrompt(p.CurrentRoom, p.Rooms, adultQuestion), Active: true}, nil
+		return a.saveDraftRoom(ctx, session, p, adultQuestion)
 	}
 	return a.review(ctx, session, p, "")
+}
+func (a *App) saveDraftRoom(ctx context.Context, session conversation.Session, p publicQuotePayload, prompt string) (commercial.QuoteReply, error) {
+	data, err := json.Marshal(p)
+	if err != nil {
+		return commercial.QuoteReply{}, err
+	}
+	session.Payload = string(data)
+	if err := a.sessions.Save(ctx, session); err != nil {
+		return commercial.QuoteReply{}, err
+	}
+	return commercial.QuoteReply{Text: roomPrompt(p.CurrentRoom, p.Rooms, prompt), Active: true, Exact: true}, nil
 }
 func (a *App) finishPublicRooms(ctx context.Context, session conversation.Session, p publicQuotePayload, fetch func(context.Context, omnibees.Search) (omnibees.Result, error)) (commercial.QuoteReply, error) {
 	checkIn, _ := parseQuoteDate(p.CheckIn)
