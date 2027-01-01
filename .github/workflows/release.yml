@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.1
+    VERSION: 0.32.2
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Fluxo comercial expresso. O Tino aproveita datas, adultos, quartos e idades enviados juntos. Pergunta se há crianças e aceita quantidade e idades na mesma resposta. O resumo continua editável antes da consulta. O aviso de espera só aparece em buscas que passam de três segundos.
+          Quando a busca comercial fica sem tarifa, o Tino consulta o calendário da OmniBees para identificar o mínimo de noites, bloqueios de chegada ou saída e falta de disponibilidade para a ocupação solicitada. Para um quarto, pode sugerir novas datas e mantém os hóspedes no resumo para revisão. Se a resposta for inconclusiva, oferece nova tentativa ou atendimento humano.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
