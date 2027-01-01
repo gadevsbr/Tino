@@ -49,7 +49,7 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("não consegui puxar o caixa %d: %v. Se o caixa trocou, manda /caixa com o link novo", cashID, err)
 	}
-	days, opening, undated := splitCashReport(report)
+	days, opening, undated := splitCashReport(report, time.Now())
 	if len(days) == 0 {
 		return nil, nil, "", fmt.Errorf("relatório do caixa %d veio sem movimentações com data", cashID)
 	}
@@ -84,7 +84,7 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 }
 
 // The Bitz opening belongs to the whole report, never to a payment method.
-func splitCashReport(report bitz.CashReport) ([]cash.Day, int64, []cash.Movement) {
+func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, []cash.Movement) {
 	opening := int64(0)
 	for _, row := range report.Rows {
 		if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(row[0]), ":"), "saldo inicial") {
@@ -133,9 +133,21 @@ func splitCashReport(report bitz.CashReport) ([]cash.Day, int64, []cash.Movement
 		dates = append(dates, date)
 	}
 	sort.Strings(dates)
+	if len(dates) == 0 {
+		return nil, opening, undated
+	}
 	ordered := make([]cash.Day, 0, len(dates))
+	balance := opening
 	for _, date := range dates {
-		ordered = append(ordered, *days[date])
+		day := days[date]
+		day.Bitz = true
+		day.OpeningCents = balance
+		balance = day.FinalCents()
+		ordered = append(ordered, *day)
+	}
+	// An open register can have no transactions today.
+	if today := now.Format("2006-01-02"); report.Closed == "" && dates[len(dates)-1] < today {
+		ordered = append(ordered, cash.Day{Date: today, Bitz: true, OpeningCents: balance})
 	}
 	return ordered, opening, undated
 }

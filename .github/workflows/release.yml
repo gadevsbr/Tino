@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          O /caixa separa os recebimentos de cada dia por dinheiro, cartão e PIX. A abertura do Bitz e as despesas sem data ficam no consolidado do comando. O painel financeiro mostra os valores diários e calcula o saldo do período sem duplicar fechamentos. Execute /caixa novamente para gerar os PDFs atualizados.
+          O /caixa separa os recebimentos de cada dia por dinheiro, cartão e PIX. O saldo final de cada dia passa para a abertura do próximo, sem aumentar o dinheiro recebido. Despesas sem data entram somente no consolidado do comando. O painel financeiro mostra os valores diários e calcula o saldo do período sem duplicar fechamentos. Execute /caixa novamente para gerar os PDFs atualizados.
 
           O orçamento interpreta melhor datas de chegada e saída, hóspedes por quarto, casais, crianças numeradas e idades em anos e meses. O Tino pede o mês quando faltam dados e diferencia tipos de cama de quantidade de hóspedes. Fluxo validado em 100 cenários simulados.
 

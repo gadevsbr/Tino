@@ -83,7 +83,7 @@ func writeDay(p *fpdf.Fpdf, day Day, location *time.Location) {
 	p.CellFormat(186, 6, tr(title), "", 1, "L", false, 0, "")
 	p.SetTextColor(30, 80, 150)
 	p.SetFont("Arial", "", 9)
-	p.CellFormat(186, 5, tr("CAIXA INICIAL: "+Money(day.OpeningCents)), "", 1, "L", false, 0, "")
+	p.CellFormat(186, 5, tr("SALDO DE ABERTURA: "+Money(day.OpeningCents)), "", 1, "L", false, 0, "")
 	p.Ln(2)
 	p.SetTextColor(30, 130, 40)
 	p.SetFont("Arial", "B", 9)
@@ -151,7 +151,7 @@ func writeDay(p *fpdf.Fpdf, day Day, location *time.Location) {
 	p.SetTextColor(220, 0, 0)
 	p.SetFont("Arial", "B", 9)
 	p.CellFormat(186, 7, tr("CAIXA FINAL: "+Money(day.FinalCents())), "", 1, "L", false, 0, "")
-	if day.OpeningCents != 0 {
+	if day.OpeningCents != 0 && !day.Bitz {
 		p.SetFont("Arial", "", 8)
 		p.CellFormat(186, 5, tr("Dinheiro em caixa após saídas, com abertura: "+Money(day.FinalMethodTotal("DINHEIRO"))), "", 1, "L", false, 0, "")
 	}

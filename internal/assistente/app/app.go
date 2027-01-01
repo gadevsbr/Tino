@@ -347,6 +347,9 @@ func (a *App) Handle(ctx context.Context, user, messageID, text string) (string,
 		if err != nil {
 			return "", err
 		}
+		if day.Bitz {
+			return cashDaySummary(day), nil
+		}
 		state := "ABERTO"
 		if day.ClosedAt != "" {
 			state = "FECHADO"
@@ -986,6 +989,9 @@ func cashDaySummary(day cash.Day) string {
 	state := "ABERTO"
 	if day.ClosedAt != "" {
 		state = "FECHADO"
+	}
+	if day.Bitz {
+		return fmt.Sprintf("💰 CAIXA %s — %s\nAbertura: %s\n\nENTRADAS DO DIA\nDinheiro: %s\nCartão: %s\nPIX: %s\nTotal entradas: %s\nSaídas: %s\n\nCAIXA FINAL: %s", state, day.Date, cash.Money(day.OpeningCents), cash.Money(day.MethodTotal("DINHEIRO")), cash.Money(day.MethodTotal("CARTAO")), cash.Money(day.MethodTotal("PIX")), cash.Money(day.EntryTotal()), cash.Money(day.ExitTotal()), cash.Money(day.FinalCents()))
 	}
 	return fmt.Sprintf("💰 CAIXA %s — %s\nDinheiro: %s\nCartão: %s\nPIX: %s\nSaídas: %s\nTotal final: %s", state, day.Date, cash.Money(day.FinalMethodTotal("DINHEIRO")), cash.Money(day.FinalMethodTotal("CARTAO")), cash.Money(day.FinalMethodTotal("PIX")), cash.Money(day.ExitTotal()), cash.Money(day.FinalCents()))
 }

@@ -121,6 +121,7 @@ CREATE TABLE bill_reminders (
 CREATE INDEX idx_room_stays_dates ON room_stays(check_in,check_out);`,
 	`ALTER TABLE room_stays ADD COLUMN checkin_confirmed_at TEXT NOT NULL DEFAULT '';
 ALTER TABLE room_stays ADD COLUMN confirmation_sent_date TEXT NOT NULL DEFAULT '';`,
+	`ALTER TABLE cash_days ADD COLUMN bitz_opening_cents INTEGER;`,
 }
 
 func Migrate(ctx context.Context, db *sql.DB) error {

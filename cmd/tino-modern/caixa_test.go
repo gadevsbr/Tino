@@ -20,13 +20,17 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 		{Section: "Despesas", Cells: []string{"31/12/26", "Compra", "-10,00"}},
 		{Section: "Despesas", Cells: []string{"", "", "Outra", "-20,00"}},
 	}}
-	days, opening, pending := splitCashReport(report)
+	days, opening, pending := splitCashReport(report, time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
 	if len(days) != 2 || opening != 10000 || len(pending) != 1 || pending[0].Cents != 2000 || days[0].ExitTotal() != 1000 || days[0].NetCents()+opening != 24431851 {
 		t.Fatalf("%+v %d %+v", days, opening, pending)
 	}
 	pdf, err := cash.PDF(days[1], time.UTC)
-	if err != nil || !bytes.Contains(pdf, []byte("DINHEIRO: R$ 460,50")) || !bytes.Contains(pdf, []byte("CAIXA FINAL: R$ 11031,61")) || bytes.Contains(pdf, []byte("244779,01")) {
+	if err != nil || !bytes.Contains(pdf, []byte("DINHEIRO: R$ 460,50")) || !bytes.Contains(pdf, []byte("CAIXA FINAL: R$ 255350,12")) || bytes.Contains(pdf, []byte("244779,01")) {
 		t.Fatalf("PDF incorreto: %v", err)
+	}
+	next, _, _ := splitCashReport(report, time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC))
+	if len(next) != 3 || next[2].OpeningCents != 25535012 || next[2].FinalCents() != 25535012 || next[2].FinalMethodTotal("DINHEIRO") != 0 {
+		t.Fatal(next)
 	}
 	ctx := context.Background()
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "cash.db"))
@@ -42,7 +46,7 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 	if err := repo.AddDate(ctx, date, "EXIT", "", 2000, "Outra (sem data no Bitz)", cash.BitzActor, "old"); err != nil {
 		t.Fatal(err)
 	}
-	if old, err := repo.ByDate(ctx, date); err != nil || old.FinalCents() != 0 {
+	if old, err := repo.ByDate(ctx, date); err != nil || old.FinalCents() != 24431851 || old.FinalMethodTotal("DINHEIRO") != 0 {
 		t.Fatal(old, err)
 	}
 	for range 2 {
@@ -57,10 +61,10 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := financeSummary(days[0].Date, date, stored)
-	if len(f.Daily) != 2 || f.BalanceCents != 24421851+1103161 || f.CashCents != 46050 || f.Movements != 5 {
+	if len(f.Daily) != 2 || f.BalanceCents != 25535012 || f.CashCents != 46050 || f.Movements != 5 {
 		t.Fatalf("%+v", f)
 	}
-	if row := f.Daily[1]; row.CashCents != 46050 || row.CardCents != 210960 || row.PixCents != 846151 || row.NetCents != 1103161 || row.ExitCents != 0 {
+	if row := f.Daily[1]; row.CashCents != 46050 || row.CardCents != 210960 || row.PixCents != 846151 || row.NetCents != 1103161 || row.ExitCents != 0 || row.OpeningCents != 24431851 || row.FinalCents != 25535012 {
 		t.Fatalf("%+v", row)
 	}
 	if err := repo.OpenDate(ctx, date, 5000, "manual"); err != nil {

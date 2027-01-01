@@ -34,6 +34,7 @@ type Receipt struct {
 	CreatedAt    string
 }
 type Day struct {
+	Bitz         bool
 	Date         string
 	OpeningCents int64
 	ClosedAt     string
@@ -220,11 +221,8 @@ func (r *Repository) Today(ctx context.Context, now time.Time) (Day, error) {
 func (r *Repository) ByDate(ctx context.Context, date string) (Day, error) {
 	day := Day{Date: date}
 	var openedBy string
-	err := r.db.QueryRowContext(ctx, `SELECT opened_by,opening_cents,closed_at,closed_by FROM cash_days WHERE business_date=?`, day.Date).Scan(&openedBy, &day.OpeningCents, &day.ClosedAt, &day.ClosedBy)
-	// Older imports carried the previous closing (including cards and PIX).
-	if openedBy == BitzActor {
-		day.OpeningCents = 0
-	}
+	err := r.db.QueryRowContext(ctx, `SELECT opened_by,CASE WHEN opened_by=? THEN COALESCE(bitz_opening_cents,opening_cents) ELSE opening_cents END,closed_at,closed_by FROM cash_days WHERE business_date=?`, BitzActor, day.Date).Scan(&openedBy, &day.OpeningCents, &day.ClosedAt, &day.ClosedBy)
+	day.Bitz = openedBy == BitzActor
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -435,7 +433,7 @@ func (d Day) ExitTotal() int64 {
 func (d Day) NetCents() int64   { return d.EntryTotal() - d.ExitTotal() }
 func (d Day) FinalCents() int64 { return d.OpeningCents + d.NetCents() }
 func (d Day) FinalMethodTotal(method string) int64 {
-	if method == "DINHEIRO" {
+	if method == "DINHEIRO" && !d.Bitz {
 		return d.OpeningCents + d.MethodTotal(method) - d.ExitTotal()
 	}
 	return d.MethodTotal(method)
@@ -466,7 +464,7 @@ func (r *Repository) ReplaceImportedDay(ctx context.Context, day Day, actor stri
 		return false, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO cash_days(business_date,opening_cents,opened_by,created_at) VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(business_date) DO UPDATE SET opening_cents=excluded.opening_cents WHERE cash_days.opened_by=excluded.opened_by`, day.Date, day.OpeningCents, actor); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO cash_days(business_date,opening_cents,bitz_opening_cents,opened_by,created_at) VALUES(?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(business_date) DO UPDATE SET opening_cents=excluded.opening_cents,bitz_opening_cents=excluded.bitz_opening_cents WHERE cash_days.opened_by=excluded.opened_by`, day.Date, max(day.OpeningCents, 0), day.OpeningCents, actor); err != nil {
 		return false, err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM cash_movements WHERE business_date=? AND actor=?`, day.Date, actor); err != nil {
