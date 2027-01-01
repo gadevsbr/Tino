@@ -131,30 +131,44 @@ func writeDay(p *fpdf.Fpdf, day Day, location *time.Location) {
 	p.SetFont("Arial", "B", 7)
 	p.CellFormat(186, 6, tr(fmt.Sprintf("DINHEIRO: %s   |   CARTÃO: %s   |   PIX: %s   |   TOTAL ENTRADAS: %s", Money(day.MethodTotal("DINHEIRO")), Money(day.MethodTotal("CARTAO")), Money(day.MethodTotal("PIX")), Money(day.EntryTotal()))), "1", 1, "C", false, 0, "")
 	p.Ln(4)
-	p.SetTextColor(220, 0, 0)
-	p.SetFont("Arial", "B", 9)
-	p.CellFormat(186, 6, tr("SAÍDAS"), "", 1, "C", false, 0, "")
-	p.SetTextColor(0, 0, 0)
-	p.SetFont("Arial", "", 7)
-	exitRows := len(day.Exits)
-	if exitRows < 6 {
-		exitRows = 6
-	}
-	for i := 0; i < exitRows; i++ {
-		text := ""
-		if i < len(day.Exits) {
-			m := day.Exits[i]
-			if (m.Method == "PIX" || m.Method == "CARTAO") && !strings.HasPrefix(m.Description, "Estorno ") {
-				m.Description = "[" + m.Method + "] " + m.Description
-			}
-			text = movementText(m)
+	// Keep short expense lists with their totals. Repeat the date on every continuation.
+	var lines []string
+	p.SetFont("Arial", "", 8)
+	for _, m := range day.Exits {
+		if (m.Method == "PIX" || m.Method == "CARTAO") && !strings.HasPrefix(m.Description, "Estorno ") {
+			m.Description = "[" + m.Method + "] " + m.Description
 		}
-		p.CellFormat(186, 7, tr(text), "1", 1, "L", false, 0, "")
+		for _, line := range p.SplitLines([]byte(tr(movementText(m))), 186) {
+			lines = append(lines, string(line))
+		}
+	}
+	for len(lines) < 6 {
+		lines = append(lines, "")
+	}
+	heading := func() {
+		p.SetTextColor(220, 0, 0)
+		p.SetFont("Arial", "B", 9)
+		p.CellFormat(186, 6, tr("SAÍDAS - "+formatDate(day.Date)), "", 1, "C", false, 0, "")
+		p.SetTextColor(0, 0, 0)
+		p.SetFont("Arial", "", 8)
+	}
+	const bottom = 276
+	if p.GetY()+13 > bottom || (len(lines) <= 32 && p.GetY()+6+7*float64(len(lines))+30 > bottom) {
+		p.AddPage()
+	}
+	heading()
+	for i, line := range lines {
+		if p.GetY()+7 > bottom || (i == len(lines)-1 && p.GetY()+7+30 > bottom) {
+			p.AddPage()
+			heading()
+		}
+		p.CellFormat(186, 7, line, "1", 1, "L", false, 0, "")
 	}
 	p.SetTextColor(220, 0, 0)
 	p.SetFont("Arial", "B", 9)
 	p.CellFormat(186, 7, tr("CAIXA FINAL: "+Money(day.FinalCents())+" (EM DINHEIRO)"), "", 1, "L", false, 0, "")
 	p.SetFont("Arial", "", 8)
+	p.CellFormat(186, 5, tr("Total de saídas do dia: "+Money(day.ExitTotal())+"   |   Em dinheiro: "+Money(day.CashExitTotal())), "", 1, "L", false, 0, "")
 	p.CellFormat(186, 5, tr("Em espécie: abertura "+Money(day.OpeningCents)+" + recebimentos "+Money(day.MethodTotal("DINHEIRO"))+" - retiradas "+Money(day.CashExitTotal())), "", 1, "L", false, 0, "")
 	p.SetTextColor(0, 0, 0)
 	p.SetFont("Arial", "B", 7)

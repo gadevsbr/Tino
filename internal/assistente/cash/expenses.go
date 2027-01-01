@@ -40,7 +40,7 @@ func (r *Repository) ReplaceUndated(ctx context.Context, id int, items []Movemen
 }
 
 func (r *Repository) Undated(ctx context.Context) ([]Expense, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT cash_id,description,method,amount_cents FROM bitz_undated_expenses ORDER BY cash_id DESC,position`)
+	rows, err := r.db.QueryContext(ctx, `SELECT cash_id,description,method,amount_cents FROM bitz_undated_expenses WHERE business_date='' ORDER BY cash_id DESC,position`)
 	if err != nil {
 		return nil, err
 	}

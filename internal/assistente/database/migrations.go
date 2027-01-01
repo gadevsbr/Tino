@@ -126,6 +126,11 @@ ALTER TABLE room_stays ADD COLUMN confirmation_sent_date TEXT NOT NULL DEFAULT '
  cash_id INTEGER NOT NULL, position INTEGER NOT NULL, description TEXT NOT NULL,
  method TEXT NOT NULL, amount_cents INTEGER NOT NULL CHECK(amount_cents>0),
  PRIMARY KEY(cash_id,position));`,
+	`ALTER TABLE bitz_undated_expenses ADD COLUMN business_date TEXT NOT NULL DEFAULT '';`,
+	`UPDATE conversation_sessions SET status='COMPLETED'
+ WHERE status='ACTIVE' AND session_type GLOB 'CASH_RECEIPT_*'
+ AND CASE WHEN json_valid(payload_json) THEN
+ (json_extract(payload_json,'$.media_type')='application/pdf' OR lower(json_extract(payload_json,'$.file_path')) LIKE '%.pdf') ELSE 0 END;`,
 }
 
 func Migrate(ctx context.Context, db *sql.DB) error {

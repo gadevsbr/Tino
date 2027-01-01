@@ -1,21 +1,19 @@
 package whatsapp
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/gadevsbr/tino/internal/assistente/cash"
 	"github.com/gadevsbr/tino/internal/assistente/conversation"
 	"github.com/gadevsbr/tino/internal/assistente/database"
-	"github.com/go-pdf/fpdf"
+
 	"go.mau.fi/whatsmeow/types"
 )
 
@@ -72,28 +70,6 @@ func TestMergeReceiptOCRResultsDoesNotChooseConflictingAmounts(t *testing.T) {
 	draft := parseReceiptFields(merged)
 	if draft.Cents != 0 {
 		t.Fatalf("conflicting OCR amounts must remain unknown, got %#v", draft)
-	}
-}
-
-func TestParseReceiptPDFTextLayer(t *testing.T) {
-	date := time.Now().Format("02/01/2006")
-	pdfBytes := makeReceiptPDF(t, fmt.Sprintf("Inter\nPix enviado\nR$ 30,00\nData do pagamento\nSexta, %s\nID da transação\nE0041698202609251139M7ZB6VcNWY", date))
-
-	draft, err := parseReceiptPDF(pdfBytes)
-	if err != nil {
-		t.Fatalf("parseReceiptPDF returned error: %v", err)
-	}
-	if draft.Method != "PIX" || draft.Cents != 3000 || draft.Date != time.Now().Format("2006-01-02") {
-		t.Fatalf("unexpected extracted receipt: %#v", draft)
-	}
-}
-
-func TestParseReceiptPDFRejectsInvalidAndScannedFiles(t *testing.T) {
-	if _, err := parseReceiptPDF([]byte("not a PDF")); err == nil {
-		t.Fatal("expected invalid PDF error")
-	}
-	if _, err := parseReceiptPDF(makeReceiptPDF(t, "")); err == nil {
-		t.Fatal("expected empty text layer error for scanned/blank PDF")
 	}
 }
 
@@ -175,7 +151,7 @@ func TestFindReceiptOCRBinarySkipsNonExecutable(t *testing.T) {
 	}
 }
 
-func TestReceiptPDFIsStoredAndLinkedAfterConfirmation(t *testing.T) {
+func TestExplicitPhotoReceiptLinkedAfterConfirmation(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	db, err := database.Open(ctx, filepath.Join(dir, "hotel.db"))
@@ -186,24 +162,16 @@ func TestReceiptPDFIsStoredAndLinkedAfterConfirmation(t *testing.T) {
 	s := &Service{domainDB: db, cash: cash.NewRepository(db, time.UTC)}
 	s.cfg.DataDir = dir
 	s.cfg.Timezone = time.UTC
-	pdf := makeReceiptPDF(t, "Pix enviado\nR$ 24,00\nData do pagamento\n21/09/2026")
-	reply, handled, err := s.processCashReceipt(ctx, "operator", pdf, "pdf")
-	if err != nil || !handled || !strings.Contains(reply, "descrição") {
-		t.Fatalf("receive reply=%q handled=%t err=%v", reply, handled, err)
-	}
-	session, active, err := conversation.NewRepository(db).Active(ctx, "operator")
-	if err != nil || !active {
-		t.Fatalf("session active=%t err=%v", active, err)
-	}
-	var draft receiptDraft
-	if err := json.Unmarshal([]byte(session.Payload), &draft); err != nil {
+	draft := receiptDraft{Hash: fmt.Sprintf("%064d", 1), Date: "2026-09-21", Method: "PIX", Cents: 2400, FilePath: "comprovantes/test.jpg", MediaType: "image/jpeg"}
+	repo := conversation.NewRepository(db)
+	if err := repo.Save(ctx, conversation.Session{User: "operator", Type: "CASH_RECEIPT_DESCRIPTION", Status: conversation.Active, Payload: marshalReceiptDraft(draft)}); err != nil {
 		t.Fatal(err)
 	}
-	if draft.FilePath == "" {
-		t.Fatal("stored file path missing from receipt draft")
-	}
-	if _, err := os.Stat(filepath.Join(dir, draft.FilePath)); err != nil {
-		t.Fatalf("stored receipt missing: %v", err)
+	var handled bool
+	for _, input := range []string{"", "/caixa"} {
+		if reply, handled, err := s.handleCashReceiptText(ctx, "operator", input, types.JID{}); handled || reply != "" || err != nil {
+			t.Fatal(reply, handled, err)
+		}
 	}
 	chat := types.NewJID("557300000000", types.DefaultUserServer)
 	if _, handled, err = s.handleCashReceiptText(ctx, "operator", "hospedagem 101", chat); err != nil || !handled {
@@ -218,18 +186,32 @@ func TestReceiptPDFIsStoredAndLinkedAfterConfirmation(t *testing.T) {
 	}
 }
 
-func makeReceiptPDF(t *testing.T, text string) []byte {
-	t.Helper()
-	doc := fpdf.New("P", "mm", "A4", "")
-	doc.AddPage()
-	doc.SetFont("Arial", "", 12)
-	for _, line := range bytes.Split([]byte(text), []byte("\n")) {
-		doc.Cell(0, 7, string(line))
-		doc.Ln(7)
+func TestUpgradeRetiresOnlyOperatorPDFDraft(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "old.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	var out bytes.Buffer
-	if err := doc.Output(&out); err != nil {
-		t.Fatalf("create test PDF: %v", err)
+	defer db.Close()
+	repo := conversation.NewRepository(db)
+	for _, draft := range []struct{ user, kind, media string }{
+		{"pdf", "CASH_RECEIPT_REVIEW", "application/pdf"},
+		{"photo", "CASH_RECEIPT_DESCRIPTION", "image/jpeg"},
+		{"statement", "EXTRATOS", "application/pdf"},
+	} {
+		if err := repo.Save(ctx, conversation.Session{User: draft.user, Type: draft.kind, Status: conversation.Active, Payload: marshalReceiptDraft(receiptDraft{MediaType: draft.media})}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return out.Bytes()
+	if _, err := db.Exec("DELETE FROM schema_migrations WHERE version=20"); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"pdf", "photo", "statement"} {
+		if _, active, err := repo.Active(ctx, user); err != nil || active != (user != "pdf") {
+			t.Fatal(user, active, err)
+		}
+	}
 }

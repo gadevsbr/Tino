@@ -1,6 +1,7 @@
 package whatsapp
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -639,29 +640,6 @@ func (s *Service) onEvent(raw any) {
 			}
 		}
 		if document != nil {
-			reply, handled, err := s.receiveCashReceiptPDF(ctx, sender, document)
-			if err != nil {
-				slog.Error("read cash receipt PDF", "error", err)
-				reply = "Não consegui ler o PDF do comprovante. Confira se é um PDF válido e tente novamente."
-			}
-			if handled && reply != "" {
-				_, _ = s.sendMessage(ctx, evt.Info.Chat, &waE2E.Message{Conversation: proto.String(reply)})
-			}
-			if handled {
-				return
-			}
-		}
-		if reply, handled, err := s.handleCashReceiptText(ctx, sender, text, evt.Info.Chat); handled {
-			if err != nil {
-				slog.Error("handle cash receipt", "error", err)
-				reply = "Não consegui continuar o lançamento do comprovante. Tente `cancelar comprovante` e reenvie a foto."
-			}
-			if reply != "" {
-				_, _ = s.sendMessage(ctx, evt.Info.Chat, &waE2E.Message{Conversation: proto.String(reply)})
-			}
-			return
-		}
-		if document != nil {
 			if reply, handled, err := s.receiveExtratoDocument(ctx, sender, document); handled {
 				if err != nil {
 					slog.Error("receive extrato document", "error", err)
@@ -672,6 +650,18 @@ func (s *Service) onEvent(raw any) {
 				}
 				return
 			}
+			// Only an explicitly started statement import consumes operator documents.
+			return
+		}
+		if reply, handled, err := s.handleCashReceiptText(ctx, sender, text, evt.Info.Chat); handled {
+			if err != nil {
+				slog.Error("handle cash receipt", "error", err)
+				reply = "Não consegui continuar o lançamento do comprovante. Tente `cancelar comprovante` e reenvie a foto."
+			}
+			if reply != "" {
+				_, _ = s.sendMessage(ctx, evt.Info.Chat, &waE2E.Message{Conversation: proto.String(reply)})
+			}
+			return
 		}
 		if reply, handled, err := s.handleExtratosText(ctx, sender, text, evt.Info.Chat); handled {
 			if err != nil {
@@ -741,7 +731,10 @@ func (s *Service) onEvent(raw any) {
 					continue
 				}
 				name := names[i]
-				pages := uint32(1)
+				pages := uint32(bytes.Count(pdf, []byte("/Type /Page\n")))
+				if pages == 0 {
+					pages = 1
+				}
 				doc := &waE2E.DocumentMessage{URL: &up.URL, DirectPath: &up.DirectPath, MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: &up.FileLength, Mimetype: proto.String("application/pdf"), FileName: &name, Title: &name, PageCount: &pages}
 				_, _ = s.sendMessage(ctx, evt.Info.Chat, &waE2E.Message{DocumentMessage: doc})
 			}

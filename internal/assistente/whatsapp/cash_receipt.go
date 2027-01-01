@@ -11,7 +11,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
-	"io"
+
 	"log/slog"
 	"os"
 	"os/exec"
@@ -25,7 +25,7 @@ import (
 	"github.com/gadevsbr/tino/internal/assistente/cash"
 	"github.com/gadevsbr/tino/internal/assistente/conversation"
 	"github.com/gadevsbr/tino/internal/assistente/utils"
-	"github.com/ledongthuc/pdf"
+
 	"go.mau.fi/whatsmeow"
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -58,38 +58,10 @@ func (s *Service) receiveCashReceiptImage(ctx context.Context, sender string, im
 	if err != nil {
 		return "", true, err
 	}
-	return s.processCashReceipt(ctx, sender, data, "image")
+	return s.processCashReceipt(ctx, sender, data)
 }
 
-func (s *Service) receiveCashReceiptPDF(ctx context.Context, sender string, doc *waE2E.DocumentMessage) (string, bool, error) {
-	name := strings.ToLower(filepath.Base(doc.GetFileName()))
-	if doc.GetMimetype() != "application/pdf" && !strings.HasSuffix(name, ".pdf") {
-		return "", false, nil
-	}
-	if doc.GetFileLength() == 0 || doc.GetFileLength() > maxReceiptDocumentBytes {
-		return "O comprovante PDF estÃ¡ vazio ou passa de 15 MB. Envie um arquivo menor.", true, nil
-	}
-	if session, active, err := conversation.NewRepository(s.domainDB).Active(ctx, sender); err != nil {
-		return "", true, err
-	} else if active && session.Type == "EXTRATOS" {
-		return "", false, nil
-	} else if active && !strings.HasPrefix(session.Type, "CASH_RECEIPT_") {
-		return "Conclua ou cancele a operaÃ§Ã£o atual antes de enviar um comprovante.", true, nil
-	}
-	var data []byte
-	var err error
-	if s.downloadOverride != nil {
-		data, err = s.downloadOverride(ctx, doc)
-	} else {
-		data, err = s.client.Download(ctx, doc)
-	}
-	if err != nil {
-		return "", true, err
-	}
-	return s.processCashReceipt(ctx, sender, data, "pdf")
-}
-
-func (s *Service) processCashReceipt(ctx context.Context, sender string, data []byte, kind string) (string, bool, error) {
+func (s *Service) processCashReceipt(ctx context.Context, sender string, data []byte) (string, bool, error) {
 	repo := conversation.NewRepository(s.domainDB)
 	if session, active, err := repo.Active(ctx, sender); err != nil {
 		return "", true, err
@@ -100,7 +72,7 @@ func (s *Service) processCashReceipt(ctx context.Context, sender string, data []
 		return "Conclua ou cancele a operação atual antes de enviar um comprovante.", true, nil
 	}
 	if len(data) == 0 || len(data) > maxReceiptDocumentBytes {
-		return "A imagem/PDF está vazia ou passa de 15 MB. Envie um arquivo menor.", true, nil
+		return "A imagem está vazia ou passa de 15 MB. Envie um arquivo menor.", true, nil
 	}
 	hashBytes := sha256.Sum256(data)
 	digest := hex.EncodeToString(hashBytes[:])
@@ -112,32 +84,24 @@ func (s *Service) processCashReceipt(ctx context.Context, sender string, data []
 	draft := receiptDraft{Hash: digest}
 	var extracted receiptDraft
 	var extractErr error
-	if kind == "pdf" {
-		draft.MediaType = "application/pdf"
-		extracted, extractErr = parseReceiptPDF(data)
-	} else {
-		imageConfig, format, err := image.DecodeConfig(bytes.NewReader(data))
-		if err != nil || (format != "jpeg" && format != "png") || imageConfig.Width < 100 || imageConfig.Height < 100 || int64(imageConfig.Width)*int64(imageConfig.Height) > 40_000_000 {
-			return "Não reconheci a foto. Envie uma imagem JPEG ou PNG nítida do comprovante.", true, nil
-		}
-		var ocrText string
-		draft.MediaType = "image/" + format
-		ocrText, extractErr = runReceiptOCR(ctx, data, format)
-		if extractErr == nil {
-			extracted = parseReceiptFields(ocrText)
-		}
+	imageConfig, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "jpeg" && format != "png") || imageConfig.Width < 100 || imageConfig.Height < 100 || int64(imageConfig.Width)*int64(imageConfig.Height) > 40_000_000 {
+		return "Não reconheci a foto. Envie uma imagem JPEG ou PNG nítida do comprovante.", true, nil
+	}
+	var ocrText string
+	draft.MediaType = "image/" + format
+	ocrText, extractErr = runReceiptOCR(ctx, data, format)
+	if extractErr == nil {
+		extracted = parseReceiptFields(ocrText)
 	}
 	if extractErr == nil {
 		draft = mergeReceiptDraft(draft, extracted)
 	} else {
-		slog.Warn("cash receipt extraction failed", "source", kind, "error", extractErr)
+		slog.Warn("cash receipt extraction failed", "source", "image", "error", extractErr)
 	}
-	extension := ".pdf"
-	if kind == "image" {
-		extension = ".jpg"
-		if draft.MediaType == "image/png" {
-			extension = ".png"
-		}
+	extension := ".jpg"
+	if draft.MediaType == "image/png" {
+		extension = ".png"
 	}
 	relativePath := filepath.Join("comprovantes", digest+extension)
 	absolutePath := filepath.Join(s.cfg.DataDir, relativePath)
@@ -149,7 +113,7 @@ func (s *Service) processCashReceipt(ctx context.Context, sender string, data []
 	}
 	draft.FilePath = relativePath
 	if draft.Method == "" || draft.Cents <= 0 || draft.Date == "" {
-		slog.Info("cash receipt fields incomplete", "source", kind, "method_found", draft.Method != "", "amount_found", draft.Cents > 0, "date_found", draft.Date != "")
+		slog.Info("cash receipt fields incomplete", "source", "image", "method_found", draft.Method != "", "amount_found", draft.Cents > 0, "date_found", draft.Date != "")
 		session := conversation.Session{User: sender, Type: "CASH_RECEIPT_REVIEW", Status: conversation.Active}
 		payload, _ := json.Marshal(draft)
 		session.Payload = string(payload)
@@ -170,6 +134,9 @@ func (s *Service) processCashReceipt(ctx context.Context, sender string, data []
 }
 
 func (s *Service) handleCashReceiptText(ctx context.Context, sender, text string, chat types.JID) (string, bool, error) {
+	if strings.TrimSpace(text) == "" || utils.Normalize(text) == "caixa" || utils.Normalize(text) == "/caixa" || strings.Contains(text, "confcaixa/") {
+		return "", false, nil
+	}
 	repo := conversation.NewRepository(s.domainDB)
 	session, active, err := repo.Active(ctx, sender)
 	if err != nil || !active || !strings.HasPrefix(session.Type, "CASH_RECEIPT_") {
@@ -371,29 +338,6 @@ func parseReceiptFields(text string) receiptDraft {
 		}
 	}
 	return draft
-}
-
-func parseReceiptPDF(data []byte) (receiptDraft, error) {
-	if len(data) < 5 || string(data[:5]) != "%PDF-" {
-		return receiptDraft{}, errors.New("arquivo invÃ¡lido; envie PDF legÃ­vel")
-	}
-	reader, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return receiptDraft{}, err
-	}
-	plain, err := reader.GetPlainText()
-	if err != nil {
-		return receiptDraft{}, err
-	}
-	text, err := io.ReadAll(io.LimitReader(plain, 2<<20))
-	if err != nil {
-		return receiptDraft{}, err
-	}
-	content := string(text)
-	if strings.TrimSpace(content) == "" {
-		return receiptDraft{}, errors.New("PDF escaneado sem camada de texto; envie uma foto ou PDF com texto")
-	}
-	return parseReceiptFields(content), nil
 }
 
 func applyReceiptCorrections(d receiptDraft, input string) (receiptDraft, bool) {

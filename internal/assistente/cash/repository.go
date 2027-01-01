@@ -219,9 +219,18 @@ func (r *Repository) Today(ctx context.Context, now time.Time) (Day, error) {
 }
 
 func (r *Repository) ByDate(ctx context.Context, date string) (Day, error) {
+	return readDay(ctx, r.db, date)
+}
+
+type dayReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func readDay(ctx context.Context, db dayReader, date string) (Day, error) {
 	day := Day{Date: date}
 	var openedBy string
-	err := r.db.QueryRowContext(ctx, `SELECT opened_by,CASE WHEN opened_by=? THEN COALESCE(bitz_opening_cents,opening_cents) ELSE opening_cents END,closed_at,closed_by FROM cash_days WHERE business_date=?`, BitzActor, day.Date).Scan(&openedBy, &day.OpeningCents, &day.ClosedAt, &day.ClosedBy)
+	err := db.QueryRowContext(ctx, `SELECT opened_by,CASE WHEN opened_by=? THEN COALESCE(bitz_opening_cents,opening_cents) ELSE opening_cents END,closed_at,closed_by FROM cash_days WHERE business_date=?`, BitzActor, day.Date).Scan(&openedBy, &day.OpeningCents, &day.ClosedAt, &day.ClosedBy)
 	day.Bitz = openedBy == BitzActor
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
@@ -229,7 +238,7 @@ func (r *Repository) ByDate(ctx context.Context, date string) (Day, error) {
 	if err != nil {
 		return day, err
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT id,kind,method,amount_cents,description,actor,created_at FROM cash_movements WHERE business_date=? ORDER BY id`, day.Date)
+	rows, err := db.QueryContext(ctx, `SELECT id,kind,method,amount_cents,description,actor,created_at FROM cash_movements WHERE business_date=? ORDER BY id`, day.Date)
 	if err != nil {
 		return day, err
 	}
@@ -464,19 +473,26 @@ func Money(cents int64) string {
 // only movements previously imported by the same actor are replaced, so manual
 // entries survive. Closed days are left untouched.
 func (r *Repository) ReplaceImportedDay(ctx context.Context, day Day, actor string) (bool, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	saved, err := replaceDay(ctx, tx, day, actor)
+	if err != nil || !saved {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+func replaceDay(ctx context.Context, tx *sql.Tx, day Day, actor string) (bool, error) {
 	var closed string
-	err := r.db.QueryRowContext(ctx, `SELECT closed_at FROM cash_days WHERE business_date=?`, day.Date).Scan(&closed)
+	err := tx.QueryRowContext(ctx, `SELECT closed_at FROM cash_days WHERE business_date=?`, day.Date).Scan(&closed)
 	if err == nil && closed != "" {
 		return false, nil
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO cash_days(business_date,opening_cents,bitz_opening_cents,opened_by,created_at) VALUES(?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(business_date) DO UPDATE SET opening_cents=excluded.opening_cents,bitz_opening_cents=excluded.bitz_opening_cents WHERE cash_days.opened_by=excluded.opened_by`, day.Date, max(day.OpeningCents, 0), day.OpeningCents, actor); err != nil {
 		return false, err
 	}
@@ -500,5 +516,5 @@ func (r *Repository) ReplaceImportedDay(ctx context.Context, day Day, actor stri
 			}
 		}
 	}
-	return true, tx.Commit()
+	return true, nil
 }

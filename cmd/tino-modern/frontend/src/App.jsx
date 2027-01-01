@@ -246,7 +246,7 @@ function OperationsPage({ notify }) {
     </DataTable>
     {!!finance.Undated?.length&&<>
       <h3>Despesas sem data no Bitz · {money(finance.UndatedTotal)}</h3>
-      <small>Todos os caixas importados, independentemente do período selecionado. O /caixa desconta os {money(finance.UndatedCash)} em espécie apenas no consolidado de cada caixa.</small>
+      <small>Importações anteriores sem data. Execute /caixa para incluir as despesas na folha de fechamento do respectivo caixa. Apenas as saídas em dinheiro reduzem o saldo em espécie.</small>
       <DataTable headers={['Caixa Bitz','Descrição','Forma de pagamento','Valor']}>
         {finance.Undated.map((x,i)=><tr key={i}><td>#{x.CashID}</td><td>{x.Description}</td><td>{x.Method==='CARTAO'?'Cartão':x.Method}</td><td>{money(x.Cents)}</td></tr>)}
       </DataTable>

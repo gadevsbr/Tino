@@ -916,7 +916,7 @@ EXTRATOS BITZ
 • cancelar extratos — sair do envio atual sem apagar a semana acumulada
 
 CAIXA
-• envie uma foto com a legenda comprovante, ou um PDF; confira o que o bot leu e responda confirmar ou corrija só o necessário
+• envie uma foto com a legenda comprovante. Confira o que o bot leu e responda confirmar ou corrija só o necessário
 • correções: método PIX, valor 24,00, data 21/09/2026; também aceita PIX 24,00 21/09/2026
 • depois digite a descrição e confirme o lançamento com 1 (2 cancela)
 • comprovantes — listar os comprovantes de hoje

@@ -203,3 +203,56 @@ func TestExpenseDetails(t *testing.T) {
 		t.Fatal(items, err)
 	}
 }
+
+func TestClosingPostsExpensesOnLastSheetOnlyOnce(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "close.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := cash.NewRepository(db, time.UTC)
+	report := bitz.CashReport{Rows: [][2]string{{"Saldo inicial", "100,00"}}, Moves: []bitz.CashMove{
+		{Cells: []string{"31/12/26", "Dinheiro", "50,00"}},
+		{Section: "Despesas", Cells: []string{"31/12/26", "Taxi", "10,00"}},
+		{Section: "Despesas", Cells: []string{"", "Frete", "15,00"}},
+		{Section: "Despesas", Cells: []string{"", "Material", "PIX", "30,00"}},
+	}}
+	run := func(day int) []cash.Day {
+		t.Helper()
+		days, opening, pending, err := splitCashReport(report, time.Date(2027, 1, day, 12, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := repo.ImportClosing(ctx, 37, days, opening, pending)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	run(1)
+	days := run(1)
+	names, pdfs, caption, err := cashSheets(days, time.UTC, "37")
+	if err != nil || len(names) != 2 || names[1] != "01-01-2027.pdf" || len(pdfs) != 2 || !bytes.Contains([]byte(caption), []byte("125,00")) {
+		t.Fatal(names, caption, err)
+	}
+	for _, s := range []string{"CAIXA - 01/01/2027", "15,00 - Frete", "30,00 - [PIX] Material", "CAIXA FINAL: R$ 125,00"} {
+		if !bytes.Contains(pdfs[1], []byte(s)) || bytes.Contains(pdfs[0], []byte(s)) {
+			t.Fatal(s)
+		}
+	}
+	a := &App{ctx: ctx, hotel: &hotelRuntime{db: db, cash: repo, zone: time.UTC}}
+	f, err := a.FinanceDashboard("2027-01-01", "2027-01-01")
+	if err != nil || len(f.Undated) != 0 || len(f.Expenses) != 2 || f.BalanceCents != 12500 || f.ExitCents != 4500 {
+		t.Fatal(f, err)
+	}
+	report.Moves = append(report.Moves, report.Moves[2])
+	next := run(2)
+	if len(next) != 3 || len(next[1].Exits) != 2 || next[2].OpeningCents != 12500 || next[2].FinalCents() != 11000 {
+		t.Fatal(next)
+	}
+	report.Closed = "02/01/2027 15:30"
+	if len(run(3)) != 3 {
+		t.Fatal("fechamento deslocado")
+	}
+}
