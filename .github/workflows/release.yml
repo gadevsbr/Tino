@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.9
+    VERSION: 0.32.10
 
 jobs:
   release:
@@ -87,11 +87,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Execute /caixa novamente para importar as despesas. O comando envia um PDF adicional com as despesas e os estornos identificados. O painel financeiro detalha cada saída e lista separadamente as despesas sem data do Bitz. O Tino avisa quando o total de despesas do resumo diverge dos itens encontrados.
+          Execute /caixa novamente após atualizar. As despesas sem data do Bitz entram em Saídas na folha do fechamento. As demais mantêm a data original. O painel e o PDF usam os mesmos lançamentos. Só entradas e saídas em dinheiro afetam o saldo em espécie.
 
-          Novos orçamentos enviados em modo público podem receber até três lembretes após 1, 6 e 20 horas de silêncio, das 9h às 20h no horário do hotel. A sequência para com resposta, atendimento humano ou vencimento. Etapas atrasadas não são enviadas em bloco.
+          PDFs enviados pelo operador deixam de iniciar a conferência de comprovantes. A atualização encerra os rascunhos de PDF pendentes e preserva os lançamentos confirmados.
 
-          O orçamento entende hoje, amanhã e depois de amanhã no horário do hotel. As datas podem ser enviadas juntas ou em mensagens separadas, inclusive quando o hóspede informa apenas casal.
+          O Tino aplica as políticas do hotel, confere a ocupação e as cortesias por suíte e encaminha casos incertos ou repetitivos à equipe. Os lembretes param durante o atendimento humano.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
