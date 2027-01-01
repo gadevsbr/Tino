@@ -1,0 +1,44 @@
+package commercial
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/gadevsbr/tino/internal/assistente/utils"
+)
+
+const welcome = greeting + "\n\nPara consultar valores, envie *chegada*, *saída* e quantos *adultos* vêm. Se houver crianças, inclua as idades.\n\nPara falar com a equipe, escreva *atendente*."
+
+var greetings = regexp.MustCompile(`^(?:(?:o+i+e*|o+la+|alo+|opa|bom+ di+a+|boa+ (?:tarde+|noite+)|tudo (?:bem|bom|certo|joia)|como vai|td (?:bem|bom|b[mo])|bomdia|boatarde|boanoite|hello|hey|oi gente|oi pessoal) ?)+$`)
+var humanRequest = regexp.MustCompile(`^(?:(?:oi|ola|bom dia|boa tarde|boa noite|por favor|quero|preciso|gostaria de|poderia|por gentileza|posso|pode me|me|com|de|um|uma|falar|chamar|chama|passar|passe|para|o|a) )*(?:atendente|atendimento humano|humano|recepcao|alguem|alguem da equipe|recepcionista|outros assuntos)(?: por favor)?$`)
+var otherTopic = regexp.MustCompile(`\b(?:falar|conversar) sobre (?:um |uma )?(?:evento|reclamacao|reserva existente|minha reserva|outro assunto)\b`)
+var guestDetails = regexp.MustCompile(`\b(?:(?:[0-9]+|um|dois|tres|quatro|cinco) (?:adultos?|quartos?|pessoas?|hospedes?)|(?:somos |so |um )casal)\b`)
+var quoteWords = regexp.MustCompile(`\b(?:orcamento|cotacao|saber os valores|quais os valores|valor da diaria|valor da hospedagem|qual valor da diaria|quanto custa a diaria|tem vaga para hospedagem|tem quarto livre|valores das diarias|quanto fica a diaria|preco da diaria|quanto e a diaria|qual o valor da hospedagem|quero reservar|quero uma reserva)\b`)
+
+// Opening is checked inside the guest's FIFO. Never combine replies to
+// different quote fields, category selections or payment instructions.
+func (s *Service) Opening(ctx context.Context, account, contact string) bool {
+	st, err := s.load(ctx, account, contact)
+	return err == nil && !st.Paused && (st.LastSeen.IsZero() || time.Since(st.LastSeen) >= 24*time.Hour || st.AwaitingChoice)
+}
+func hasGuestDetails(text string) bool { return guestDetails.MatchString(utils.Normalize(text)) }
+func greetingOnly(text string) bool    { return greetings.MatchString(utils.Normalize(text)) }
+func WantsHuman(text string) bool {
+	t := utils.Normalize(text)
+	return humanRequest.MatchString(t) || otherTopic.MatchString(t)
+}
+
+func JoinOpening(parts []string) string {
+	var body []string
+	for _, part := range parts {
+		if !greetingOnly(part) {
+			body = append(body, strings.TrimSpace(part))
+		}
+	}
+	if len(body) == 0 {
+		return "oi"
+	}
+	return strings.Join(body, " ")
+}

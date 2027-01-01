@@ -77,6 +77,7 @@ type Service struct {
 	handlerID        uint32
 	markUnread       func(context.Context, string) error
 	guestReplyDelay  time.Duration
+	openings         sync.Map
 	accountID        string
 	accountLabel     string
 	permissions      func() accounts.Account
@@ -564,6 +565,9 @@ func (s *Service) onEvent(raw any) {
 				return
 			}
 			if !s.can(accounts.CapAnswerUnknown) && !s.knownGuest(ctx, account, contact) {
+				return
+			}
+			if s.bufferGuest(ctx, queueKey, account, contact, string(evt.Info.ID), text, evt.Info.Chat, imageMessage != nil || document != nil || evt.Message.GetAudioMessage() != nil) {
 				return
 			}
 			if imageMessage != nil || document != nil {

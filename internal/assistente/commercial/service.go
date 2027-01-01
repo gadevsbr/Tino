@@ -616,13 +616,31 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	if err != nil {
 		return Reply{}, err
 	}
+	lastSeen := st.LastSeen
 	idle := st.LastSeen.IsZero() || in.Now.Sub(st.LastSeen) >= 24*time.Hour
 	if in.Now.After(st.LastSeen) {
 		st.LastSeen = in.Now
 	}
 	text := strings.ToLower(strings.TrimSpace(in.Text))
 	guestMessage := in.Text
-	if !st.Paused && !in.Audio && !st.AwaitingProof && !WantsCorrection(text) && !strings.HasPrefix(text, "orçamento") && (!idle || st.LastPrompt == "") {
+	salutation := !in.Audio && !st.Paused && greetingOnly(text)
+	if salutation && !idle && st.ConfigEpoch == config.Epoch {
+		r := Reply{Handled: true}
+		if in.Now.Sub(lastSeen) > 2*time.Minute {
+			if st.AwaitingChoice {
+				r.Text = welcome
+			} else if st.QuoteActive {
+				r.Text = st.LastPrompt
+			}
+		}
+		return r, s.save(ctx, in, st)
+	}
+	human := !in.Audio && (WantsHuman(text) || ((idle || st.AwaitingChoice) && text == "2"))
+	if human {
+		text = "atendente"
+		in.Text = text
+	}
+	if !salutation && !human && !st.Paused && !in.Audio && !st.AwaitingProof && !WantsCorrection(text) && !strings.HasPrefix(text, "orçamento") && (!idle || st.LastPrompt == "") {
 		if answer := s.learned(ctx, in.Account, guestMessage, s.trackedAssistant(in.Account, in.Contact)); answer != "" {
 			if st.QuoteActive && st.LastPrompt != "" {
 				answer += "\n\n" + st.LastPrompt
@@ -648,8 +666,8 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	}
 	editing := !idle && !st.Paused && !st.AwaitingProof && st.Plan != nil && WantsCorrection(guestMessage)
 	assist := s.trackedAssistant(in.Account, in.Contact)
-	dateRequest := (idle || st.AwaitingChoice) && !st.QuoteActive && directQuote(guestMessage)
-	if !dateRequest && !editing && !idle && !st.Paused && !in.Audio && assist != nil {
+	dateRequest := (idle || (st.AwaitingChoice && !st.QuoteActive)) && !human && directQuote(guestMessage)
+	if !salutation && !human && !dateRequest && !editing && !idle && !st.Paused && !in.Audio && assist != nil {
 		if st.AwaitingChoice {
 			if text != "1" && text != "2" && text != "sair" && text != "cancelar" {
 				in.Text = NormalizeDialogue(ctx, assist, DialogueRequest{Step: "TRIAGE", Message: in.Text, Options: []string{"orçamento", "atendente"}})
@@ -784,21 +802,26 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		st.AwaitingProof = false
 	}
 	st.ConfigEpoch = config.Epoch
+	if salutation {
+		r.Text = welcome
+		exact = true
+		return finish()
+	}
 	explicitBudget := text == "orçamento" || text == "orcamento" || strings.HasPrefix(text, "orçamento ") || strings.HasPrefix(text, "orcamento ")
 	if dateRequest {
 		explicitBudget = true
 	}
-	if idle && !explicitBudget {
-		r.Text = greeting + "\n\n" + menu
+	if idle && !explicitBudget && !human && text != "1" {
+		r.Text = welcome
+		exact = true
 		return finish()
 	}
 	menuBudget := text == "1"
 	budgetChoice := explicitBudget || menuBudget
-	if st.AwaitingChoice && !budgetChoice {
-		st.AwaitingChoice = false
-		st.Paused = true
-		r.Handoff = true
-		r.Text = "Certo. Encaminhei sua conversa para nossa equipe. Um atendente responderá por aqui assim que possível."
+	if st.AwaitingChoice && !budgetChoice && !human {
+		exact = true
+		r.Text = "Você quer consultar valores? Envie as datas de *chegada* e *saída*. Para falar com a equipe, escreva *atendente*."
+		return finish()
 	} else if text == "atendimento humano" || text == "atendente" || text == "humano" || text == "falar com atendente" || text == "falar com um atendente" || text == "outros assuntos" || (!st.QuoteActive && len(st.Categories) == 0 && text == "2") {
 		if st.QuoteActive {
 			if _, err = s.runQuote(ctx, in.Account, in.Contact, "cancelar"); err != nil {
@@ -807,6 +830,7 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		}
 		st.Paused = true
 		st.QuoteActive = false
+		st.AwaitingChoice = false
 		r.Handoff = true
 		r.Text = "Tudo certo. Encaminhei sua conversa para nossa equipe e pausei o atendimento automático. Um atendente responderá por aqui assim que possível."
 	} else if explicitBudget || (menuBudget && !st.QuoteActive && len(st.Categories) == 0) {
@@ -822,7 +846,7 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 			var fed bool
 			if q.DatePrompt {
 				dates, _ := StayInput(guestMessage)
-				if len(dates) > 0 || oneShotAdultsRE.MatchString(guestMessage) || strings.Contains(strings.ToLower(guestMessage), "casal") {
+				if len(dates) > 0 || hasGuestDetails(guestMessage) || strings.Contains(strings.ToLower(guestMessage), "casal") {
 					q, e = s.runQuote(ctx, in.Account, in.Contact, guestMessage)
 					fed = true
 				}

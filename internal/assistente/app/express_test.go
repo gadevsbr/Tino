@@ -32,6 +32,9 @@ func TestExpressThroughCommercial(t *testing.T) {
 		messages []string
 		want     string
 	}{
+		{[]string{commercial.JoinOpening([]string{"Oi", "Bom dia", "Queria um orçamento", "10/02/2099", "15/02/2099", "2 adultos", "uma criança de 5 anos"})}, "5 anos"},
+		{[]string{"Oi", "Bom dia", "Tudo bem?", "10/02/2099", "15/02/2099", "só um casal"}, "sem crianças"},
+		{[]string{"Oi", "Bom dia", "2 adultos", period, "não"}, "sem crianças"},
 		{[]string{period, "2 pessoas", "2", "só nós dois"}, "sem crianças"},
 		{[]string{period, "2 adultos", "sim", "2 crianças de 5 e 8 anos"}, "8 anos"},
 		{[]string{period, "só um casal", "alterar saída para dia 16"}, "Diárias: 6"},
@@ -44,6 +47,9 @@ func TestExpressThroughCommercial(t *testing.T) {
 		{[]string{period, "2 adultos", "sim, uma menina de 6 anos"}, "6 anos"},
 		{[]string{period, "2 adultos", "sim, duas"}, "*idades*"},
 		{[]string{period, "2 adultos", "sim"}, "Quantas"},
+		{[]string{commercial.JoinOpening([]string{"Oi", "Bom dia", "Queria um orçamento", "10/02/2099", "15/02/2099", "2 adultos", "uma criança de 5 anos"})}, "5 anos"},
+		{[]string{"Oi", "Bom dia", "Tudo bem?", "10/02/2099", "15/02/2099", "só um casal"}, "sem crianças"},
+		{[]string{"Oi", "Bom dia", "2 adultos", period, "não"}, "sem crianças"},
 		{[]string{period, "2 pessoas"}, "*adultos*"},
 		{[]string{period, "4 adultos e 2 crianças de 5 e 7 anos"}, "5 pessoas"},
 		{[]string{period, "2 adultos", "1 criança de 18 anos"}, "*idade*"},

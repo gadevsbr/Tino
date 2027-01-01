@@ -605,7 +605,10 @@ func (s *Service) handleGuestAs(ctx context.Context, account, stateContact, disp
 			return
 		}
 	}
-	if ctx.Err() != nil || (len(result.Categories) == 0 && !s.waitGuestReply(ctx, chat)) {
+	if result.Text == "" && len(result.Messages) == 0 && len(result.Categories) == 0 && result.SelectionPrompt == "" && result.PreReservation == nil && len(result.AfterCatalog) == 0 && len(result.AfterSelection) == 0 {
+		return
+	}
+	if ctx.Err() != nil || (ctx.Value(openingWaited{}) == nil && len(result.Categories) == 0 && !s.waitGuestReply(ctx, chat)) {
 		return
 	}
 	if result.Text != "" {

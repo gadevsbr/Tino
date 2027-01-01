@@ -29,11 +29,11 @@ func TestDialogueUnderstandsWordsAndKeepsStateActionsOwnedByMotor(t *testing.T) 
 	})
 	now := time.Now()
 	r := handle(t, s, "hi", "oi", now)
-	if strings.Contains(r.Text, "Responda com 1 ou 2") {
+	if r.Text != welcome || calls != 0 {
 		t.Fatal(r.Text)
 	}
 	r = handle(t, s, "budget", "queria saber os valores", now.Add(time.Second))
-	if !strings.Contains(r.Text, "estad") || calls != 4 {
+	if !strings.Contains(r.Text, "estad") || calls != 2 {
 		t.Fatal(r, calls)
 	}
 }
