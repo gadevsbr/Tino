@@ -136,8 +136,6 @@ type state struct {
 }
 
 const defaultGroupPhone = "5573988240413"
-const menu = "Como posso ajudar hoje?\n1 — Fazer um orçamento\n2 — Falar com um atendente sobre outro assunto\n\nResponda com 1 ou 2."
-const greeting = "Olá! Seja bem-vindo ao Hotel Paraíso Tropical! Sou o Tino, assistente virtual do hotel."
 
 // New creates only this package's tables, without changing domain migrations.
 // Construct one service per running transport and reuse it for all messages.
@@ -740,7 +738,7 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 		if err := s.save(ctx, in, st); err != nil {
 			return Reply{}, err
 		}
-		if exact {
+		if exact || strings.HasSuffix(r.Text, menu) {
 			return r, nil
 		}
 		r.Text = HumanizeDialogue(ctx, assist, guestMessage, r.Text)
@@ -820,7 +818,7 @@ func (s *Service) Handle(ctx context.Context, in Input) (Reply, error) {
 	budgetChoice := explicitBudget || menuBudget
 	if st.AwaitingChoice && !budgetChoice && !human {
 		exact = true
-		r.Text = "Você quer consultar valores? Envie as datas de *chegada* e *saída*. Para falar com a equipe, escreva *atendente*."
+		r.Text = "Pode começar pelas datas de *entrada* e *saída*. Quando você pretende se hospedar?"
 		return finish()
 	} else if text == "atendimento humano" || text == "atendente" || text == "humano" || text == "falar com atendente" || text == "falar com um atendente" || text == "outros assuntos" || (!st.QuoteActive && len(st.Categories) == 0 && text == "2") {
 		if st.QuoteActive {

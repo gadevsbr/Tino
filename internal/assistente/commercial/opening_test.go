@@ -30,7 +30,7 @@ func TestGreetingDoesNotChooseHumanOrAdvanceQuote(t *testing.T) {
 			t.Fatal(g, r)
 		}
 	}
-	if r := handle(t, s, "unknown", "só um momento", now.Add(2*time.Second)); r.Handoff || !strings.Contains(r.Text, "chegada") {
+	if r := handle(t, s, "unknown", "só um momento", now.Add(2*time.Second)); r.Handoff || !strings.Contains(r.Text, "entrada") || strings.Contains(r.Text, "atendente") {
 		t.Fatal(r)
 	}
 	if r := handle(t, s, "budget", "1", now.Add(3*time.Second)); r.Handoff || !strings.Contains(r.Text, "chegada") {

@@ -9,7 +9,9 @@ import (
 	"github.com/gadevsbr/tino/internal/assistente/utils"
 )
 
-const welcome = greeting + "\n\nPara consultar valores, envie *chegada*, *saída* e quantos *adultos* vêm. Se houver crianças, inclua as idades.\n\nPara falar com a equipe, escreva *atendente*."
+const greeting = "Olá! Aqui é o Tino, assistente virtual do *setor de reservas do Hotel Paraíso Tropical*. Vou iniciar seu atendimento."
+const menu = "Para agilizar seu orçamento, por favor, me informe:\n\n• As datas de *entrada* e *saída*\n• A *quantidade de quartos*\n• *Quantas pessoas* ficarão em cada quarto\n\nSe houver crianças, envie também a *idade de cada uma*."
+const welcome = greeting + "\n\n" + menu
 
 var greetings = regexp.MustCompile(`^(?:(?:o+i+e*|o+la+|alo+|opa|bom+ di+a+|boa+ (?:tarde+|noite+)|tudo (?:bem|bom|certo|joia)|como vai|td (?:bem|bom|b[mo])|bomdia|boatarde|boanoite|hello|hey|oi gente|oi pessoal) ?)+$`)
 var humanRequest = regexp.MustCompile(`^(?:(?:oi|ola|bom dia|boa tarde|boa noite|por favor|quero|preciso|gostaria de|poderia|por gentileza|posso|pode me|me|com|de|um|uma|falar|chamar|chama|passar|passe|para|o|a) )*(?:atendente|atendimento humano|humano|recepcao|alguem|alguem da equipe|recepcionista|outros assuntos)(?: por favor)?$`)

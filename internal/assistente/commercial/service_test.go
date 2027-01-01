@@ -86,8 +86,13 @@ func TestGreetingChoiceHandoffAnd24HourReset(t *testing.T) {
 	configure(t, s, Config{Mode: Public, FinalMessage1: "mensagem um", FinalMessage2: "mensagem dois"})
 	now := time.Now()
 	r := handle(t, s, "1", "oi", now)
-	if !strings.Contains(r.Text, greeting) || !strings.Contains(r.Text, "*atendente*") || !strings.Contains(r.Text, "*chegada*") || strings.Contains(r.Text, "Responda com 1 ou 2") {
-		t.Fatal(r)
+	for _, want := range []string{"setor de reservas", "*entrada*", "*saída*", "*quantidade de quartos*", "*Quantas pessoas*", "cada quarto", "*idade de cada uma*"} {
+		if !strings.Contains(r.Text, want) {
+			t.Fatal(want, r.Text)
+		}
+	}
+	if strings.Contains(r.Text, "atendente") || strings.Contains(r.Text, "1 ou 2") {
+		t.Fatal(r.Text)
 	}
 	r = handle(t, s, "2", "quero falar sobre um evento", now.Add(time.Minute))
 	if !r.Handoff || !strings.Contains(r.Text, "atendente") {
