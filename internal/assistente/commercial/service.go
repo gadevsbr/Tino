@@ -143,7 +143,7 @@ func New(ctx context.Context, db *sql.DB, quote QuoteFunc) (*Service, error) {
 	if db == nil || quote == nil {
 		return nil, errors.New("banco e fluxo de orçamento são obrigatórios")
 	}
-	_, err := db.ExecContext(ctx, learningSchema+`CREATE TABLE IF NOT EXISTS guest_ownership (
+	_, err := db.ExecContext(ctx, learningSchema+followupSchema+`CREATE TABLE IF NOT EXISTS guest_ownership (
  account TEXT NOT NULL, contact TEXT NOT NULL, reason TEXT NOT NULL, changed INTEGER NOT NULL, PRIMARY KEY(account,contact));
  CREATE TABLE IF NOT EXISTS commercial_config (
 	 account TEXT PRIMARY KEY, config TEXT NOT NULL);
@@ -386,6 +386,14 @@ func (s *Service) save(ctx context.Context, in Input, st state) error {
 	if in.MessageID != "" {
 		_, err = tx.ExecContext(ctx, `INSERT INTO commercial_messages(account,contact,message_id) VALUES (?,?,?)`, in.Account, in.Contact, in.MessageID)
 		if err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM quote_followups WHERE account=? AND contact=?`, in.Account, in.Contact); err != nil {
+		return err
+	}
+	if !in.TestSession && in.MessageID != "" && st.QuotedAt.Equal(in.Now) && len(st.Categories) > 0 && !st.Paused && !st.AwaitingProof {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO quote_followups(account,contact,trigger_id,quoted) VALUES(?,?,?,?)`, in.Account, in.Contact, in.MessageID, in.Now.UnixNano()); err != nil {
 			return err
 		}
 	}

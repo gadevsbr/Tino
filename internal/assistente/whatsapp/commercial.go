@@ -648,6 +648,12 @@ func (s *Service) handleGuestAs(ctx context.Context, account, stateContact, disp
 	if strings.TrimSpace(result.SelectionPrompt) != "" {
 		if _, err := s.sendMessage(ctx, chat, &waE2E.Message{Conversation: proto.String(result.SelectionPrompt)}); err != nil {
 			slog.Error("commercial category prompt failed")
+			return
+		}
+		if !testSession && cfg.Mode == commercial.Public && individualJID(chat) && len(result.Categories) > 0 && len(result.Messages) > 0 && !result.Handoff && allowedSend(ctx) {
+			if err := s.commercial.QuoteDelivered(ctx, account, stateContact, messageID, chat.ToNonAD().String(), time.Now()); err != nil {
+				slog.Error("schedule quote reminders", "error", err)
+			}
 		}
 	}
 	if strings.TrimSpace(result.AfterSelection) != "" {
@@ -972,4 +978,47 @@ func (s *Service) sendCatalogProduct(ctx context.Context, chat types.JID, entry 
 	payload.Product.ProductImage.Height = proto.Uint32(height)
 	_, err = s.sendMessage(ctx, chat, &waE2E.Message{ProductMessage: payload})
 	return err
+}
+
+func (s *Service) runQuoteReminders(ctx context.Context, now time.Time) {
+	if s.commercial == nil || s.client == nil || s.guard == nil || !s.guard.Ready() || !s.client.IsConnected() || !s.client.IsLoggedIn() || !s.can(accounts.CapGuestService) || !s.can(accounts.CapQuote) {
+		return
+	}
+	account := s.accountJID()
+	if account == "" {
+		return
+	}
+	err := s.commercial.RunFollowups(ctx, account, now.In(s.cfg.Timezone), func(contact, raw, body string, current func() bool) error {
+		chat, e := types.ParseJID(raw)
+		if e != nil || !individualJID(chat) || s.identity(ctx, chat) != contact {
+			return context.Canceled
+		}
+		safe, ok := s.protectGuest(ctx, account, contact, time.Now())
+		if !ok {
+			return context.Canceled
+		}
+		limited, cancel := context.WithTimeout(safe, 20*time.Second)
+		defer cancel()
+		guarded := context.WithValue(limited, guestCheck{}, func() bool { return allowedSend(safe) && s.can(accounts.CapQuote) && current() })
+		_, e = s.sendMessage(guarded, chat, &waE2E.Message{Conversation: proto.String(body)})
+		return e
+	})
+	if err != nil {
+		slog.Error("quote reminders", "error", err)
+	}
+}
+
+// Each WhatsApp account has its own recipient identity. Do not run the
+// hotel's operational tasks again on the commercial account.
+func (s *Service) RunQuoteReminderLoop(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.runQuoteReminders(ctx, time.Now())
+		}
+	}
 }

@@ -489,6 +489,16 @@ func (s *Service) onEvent(raw any) {
 		}
 		return
 	}
+	// Even a sticker, reaction or attachment ends the silence after a quote.
+	if ok && evt != nil && evt.Message != nil && !evt.Info.IsFromMe && individualJID(evt.Info.Chat) && evt.Message.GetProtocolMessage() == nil && s.commercial != nil {
+		contact := s.resolvePhone(context.Background(), evt.Info.Sender, evt.Info.SenderAlt)
+		if contact == "" {
+			contact = evt.Info.Sender.ToNonAD().String()
+		}
+		if err := s.commercial.CancelFollowup(context.Background(), s.accountJID(), contact); err != nil {
+			slog.Error("cancel quote reminder", "error", err)
+		}
+	}
 	if !ok || !processableMessage(evt) {
 		return
 	}

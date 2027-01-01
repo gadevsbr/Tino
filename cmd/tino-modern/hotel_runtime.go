@@ -143,6 +143,9 @@ func openHotelRuntime(parent context.Context, dataDir, version string, settings 
 	ctx, cancel := context.WithCancel(parent)
 	// Scheduler (alerts, summary, backup) runs once, on Operação.
 	service.StartAttached(ctx)
+	for _, transport := range services {
+		go transport.RunQuoteReminderLoop(ctx)
+	}
 	commercialService, err := commercial.New(parent, db, func(context.Context, string, string, string) (commercial.QuoteReply, error) {
 		return commercial.QuoteReply{}, nil
 	})
