@@ -53,10 +53,12 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if len(days) == 0 {
+	if len(days) == 0 && len(undated) == 0 {
 		return nil, nil, "", fmt.Errorf("relatório do caixa %d veio sem movimentações com data", cashID)
 	}
+	closing := opening
 	var received, withdrawn int64
+	var expenses []cash.Expense
 	var names []string
 	savedDays := 0
 	var pdfs [][]byte
@@ -71,17 +73,38 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 		} else if saved {
 			savedDays++
 		}
+		closing = day.FinalCents()
+		for _, m := range day.Exits {
+			expenses = append(expenses, cash.NewExpense(day.Date, cashID, m))
+		}
 		received += day.MethodTotal("DINHEIRO")
 		withdrawn += day.CashExitTotal()
 		t, _ := time.Parse("2006-01-02", date)
 		names = append(names, t.Format("02-01-2006")+".pdf")
 		pdfs = append(pdfs, pdf)
 	}
-	caption := fmt.Sprintf("💰 Caixa %s (aberto em %s): %d folha(s), uma por dia. Salvo no analítico: %d dia(s).", report.Code, report.Opened, len(pdfs), savedDays)
+	caption := fmt.Sprintf("💰 Caixa %s (aberto em %s): %d folha(s), uma por dia. Salvo no analítico: %d dia(s).", report.Code, report.Opened, len(days), savedDays)
 	pending := cash.Day{Exits: undated}
-	caption += fmt.Sprintf("\n*Dinheiro em espécie*\nAbertura: %s\nEntradas: %s\nSaídas datadas: %s\nFechamento das folhas: %s", cash.Money(opening), cash.Money(received), cash.Money(withdrawn), cash.Money(days[len(days)-1].FinalCents()))
+	caption += fmt.Sprintf("\n*Dinheiro em espécie*\nAbertura: %s\nEntradas: %s\nSaídas datadas: %s\nFechamento das folhas: %s", cash.Money(opening), cash.Money(received), cash.Money(withdrawn), cash.Money(closing))
 	if len(undated) > 0 {
-		caption += fmt.Sprintf("\n%d despesa(s) sem data (%s no total). Somente %s em dinheiro descontados no consolidado.\n*Dinheiro após despesas sem data: %s*", len(undated), cash.Money(pending.ExitTotal()), cash.Money(pending.CashExitTotal()), cash.Money(days[len(days)-1].FinalCents()-pending.CashExitTotal()))
+		caption += fmt.Sprintf("\n%d despesa(s) sem data (%s no total). Somente %s em dinheiro descontados no consolidado.\n*Dinheiro após despesas sem data: %s*", len(undated), cash.Money(pending.ExitTotal()), cash.Money(pending.CashExitTotal()), cash.Money(closing-pending.CashExitTotal()))
+	}
+	for _, m := range undated {
+		expenses = append(expenses, cash.NewExpense("", cashID, m))
+	}
+	if len(expenses) > 0 {
+		detail, err := cash.ExpensesPDF(cashID, expenses, closing)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		names = append(names, fmt.Sprintf("Despesas-caixa-%d.pdf", cashID))
+		pdfs = append(pdfs, detail)
+		caption += fmt.Sprintf("\n📎 Despesas e estornos: %d lançamento(s) no PDF detalhado.", len(expenses))
+	}
+	if warning := expenseWarning(report); warning != "" {
+		caption += "\n⚠️ " + warning + " Confira o Bitz. A lista de despesas sem data do painel foi preservada."
+	} else if err := runtime.cash.ReplaceUndated(ctx, cashID, undated); err != nil {
+		return nil, nil, "", fmt.Errorf("salvar despesas sem data: %w", err)
 	}
 	return names, pdfs, caption, nil
 }
@@ -142,7 +165,7 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 		}
 		m := moveDateRE.FindStringSubmatch(strings.TrimSpace(move.Cells[0]))
 		if m == nil && expense && value != 0 {
-			undated = append(undated, cash.Movement{Kind: "saida", Method: method, Description: desc + " (sem data no Bitz)", Cents: value})
+			undated = append(undated, cash.Movement{Kind: "saida", Method: method, Description: desc, Cents: value})
 			continue
 		}
 
@@ -225,7 +248,18 @@ func moveDescription(move bitz.CashMove) string {
 		section = "Recebimento"
 	}
 	if section == "Despesas" && len(cells) >= 3 {
-		return cells[len(cells)-2]
+		var parts []string
+		for _, v := range cells[1 : len(cells)-1] {
+			switch strings.ToUpper(strings.TrimSpace(v)) {
+			case "", "PIX", "DINHEIRO", "CARTAO", "CARTÃO", "DÉBITO", "CRÉDITO":
+				continue
+			}
+			parts = append(parts, v)
+		}
+		if len(parts) == 0 {
+			return "Despesa"
+		}
+		return strings.Join(parts, " - ")
 	}
 	return section + uh
 }
@@ -255,4 +289,32 @@ func parseBRL(value string) (int64, bool) {
 		cents = -cents
 	}
 	return cents, true
+}
+
+// A summary row is never a movement. Warn if the detail doesn't reconcile.
+func expenseWarning(report bitz.CashReport) string {
+	var actual int64
+	for _, m := range report.Moves {
+		if m.Section != "Despesas" || len(m.Cells) < 3 {
+			continue
+		}
+		v, _ := parseBRL(m.Cells[len(m.Cells)-1])
+		if v < 0 {
+			v = -v
+		}
+		actual += v
+	}
+	for _, row := range report.Rows {
+		switch strings.ToLower(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(row[0]), ":"))) {
+		case "total despesas", "total de despesas", "despesas", "total das despesas":
+			expected, ok := parseBRL(row[1])
+			if expected < 0 {
+				expected = -expected
+			}
+			if ok && expected != actual {
+				return fmt.Sprintf("Despesas no resumo do Bitz: %s. Lançamentos identificados: %s. O saldo pode estar incompleto.", cash.Money(expected), cash.Money(actual))
+			}
+		}
+	}
+	return ""
 }

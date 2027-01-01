@@ -122,6 +122,10 @@ CREATE INDEX idx_room_stays_dates ON room_stays(check_in,check_out);`,
 	`ALTER TABLE room_stays ADD COLUMN checkin_confirmed_at TEXT NOT NULL DEFAULT '';
 ALTER TABLE room_stays ADD COLUMN confirmation_sent_date TEXT NOT NULL DEFAULT '';`,
 	`ALTER TABLE cash_days ADD COLUMN bitz_opening_cents INTEGER;`,
+	`CREATE TABLE bitz_undated_expenses (
+ cash_id INTEGER NOT NULL, position INTEGER NOT NULL, description TEXT NOT NULL,
+ method TEXT NOT NULL, amount_cents INTEGER NOT NULL CHECK(amount_cents>0),
+ PRIMARY KEY(cash_id,position));`,
 }
 
 func Migrate(ctx context.Context, db *sql.DB) error {

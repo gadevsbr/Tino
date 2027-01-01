@@ -239,7 +239,18 @@ function OperationsPage({ notify }) {
         <td>{money(day.EntryCents)}</td><td>{money(day.ExitCents)}</td>
       </tr>)}
     </DataTable>
-    <small>Fechamento em dinheiro = abertura em dinheiro + dinheiro recebido − saídas em dinheiro. PIX e cartão ficam separados. Despesas sem data entram apenas no consolidado do /caixa.</small></>}
+    <small>Fechamento em dinheiro = abertura em dinheiro + dinheiro recebido − saídas em dinheiro. PIX e cartão ficam separados. </small>
+    <h3>Despesas e estornos do período · {money(finance.ExitCents)}</h3>
+    <DataTable headers={['Data','Descrição','Forma de pagamento','Valor']} empty="Nenhuma saída datada no período.">
+      {(finance.Expenses||[]).map((x,i)=><tr key={i}><td>{x.Date.split('-').reverse().join('/')}</td><td>{x.Description}</td><td>{x.Method==='CARTAO'?'Cartão':x.Method}</td><td>{money(x.Cents)}</td></tr>)}
+    </DataTable>
+    {!!finance.Undated?.length&&<>
+      <h3>Despesas sem data no Bitz · {money(finance.UndatedTotal)}</h3>
+      <small>Todos os caixas importados, independentemente do período selecionado. O /caixa desconta os {money(finance.UndatedCash)} em espécie apenas no consolidado de cada caixa.</small>
+      <DataTable headers={['Caixa Bitz','Descrição','Forma de pagamento','Valor']}>
+        {finance.Undated.map((x,i)=><tr key={i}><td>#{x.CashID}</td><td>{x.Description}</td><td>{x.Method==='CARTAO'?'Cartão':x.Method}</td><td>{money(x.Cents)}</td></tr>)}
+      </DataTable>
+    </>}</>}
     {tab==='pdfs'&&<><section className="panel share-panel"><div><span className="section-kicker">DESTINO WHATSAPP</span><h3>Compartilhar documento</h3><p>Use telefone com DDI ou JID de grupo.</p></div><input value={target} onChange={e=>setTarget(e.target.value)} placeholder="5573999999999 ou 123@g.us"/></section><div className="document-grid"><DocumentCard title="Situação dos quartos" text="Resumo visual atualizado dos 42 quartos." onDownload={()=>exportPDF('ROOMS')} onShare={()=>share('ROOMS')}/><DocumentCard title="Caixa por período" text={`${from} a ${to}, com movimentos e totais.`} onDownload={()=>exportPDF('CASH')} onShare={()=>share('CASH')}/><DocumentCard title="Vales do mês" text="Relatório mensal completo ou filtrado por funcionário." onDownload={()=>exportPDF('ADVANCES')} onShare={()=>share('ADVANCES')}/></div></>}
     {tab==='receipts'&&<DataTable headers={['ID','Data','Método','Descrição','Valor','Arquivo']} empty="Nenhum comprovante no período.">{receipts.map(x=><tr key={x.ID}><td>#{x.ID}</td><td>{x.Date}</td><td><span className="tag ready">{x.Method}</span></td><td>{x.Description}</td><td><b>{money(x.Cents)}</b></td><td><button className="secondary compact" disabled={!x.HasFile} onClick={()=>openReceipt(x.ID)}><Eye/>Visualizar</button></td></tr>)}</DataTable>}
     {tab==='statements'&&<DataTable headers={['Semana','Status','Arquivos','Gerado em','Responsável']} empty="Nenhuma semana de extratos registrada.">{weeks.map(x=><tr key={x.ID}><td><b>{x.Label}</b><small>{(x.Files||[]).map(f=>f.Name).join(' • ')}</small></td><td><span className="tag ready">{x.Status}</span></td><td>{x.FileCount}</td><td>{x.LastGeneratedAt||'—'}</td><td>{x.CreatedBy}</td></tr>)}</DataTable>}

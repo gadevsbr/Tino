@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.6
+    VERSION: 0.32.7
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          A abertura e o fechamento do /caixa e do painel financeiro agora consideram apenas dinheiro em espécie. PIX e cartão continuam discriminados nos recebimentos. O próximo dia começa com o fechamento em dinheiro do dia anterior. Execute /caixa novamente para recalcular os dias abertos do relatório do Bitz.
+          Execute /caixa novamente para importar as despesas. O comando envia um PDF adicional com as despesas e os estornos identificados. O painel financeiro detalha cada saída e lista separadamente as despesas sem data do Bitz. O Tino avisa quando o total de despesas do resumo diverge dos itens encontrados.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@

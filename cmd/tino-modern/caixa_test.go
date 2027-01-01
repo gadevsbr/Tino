@@ -149,3 +149,57 @@ func TestCarryOnlyPhysicalCash(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 }
+
+func TestExpenseDetails(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "expenses.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := cash.NewRepository(db, time.UTC)
+	report := bitz.CashReport{Rows: [][2]string{{"Saldo inicial:", "100,00"}, {"Total despesas", "55,00"}}, Moves: []bitz.CashMove{
+		{Section: "Despesas", Cells: []string{"", "Frete", "15,00"}},
+		{Section: "Despesas", Cells: []string{"", "Material", "PIX", "30,00"}},
+		{Section: "Despesas", Cells: []string{"01/01/27", "Taxi", "Dinheiro", "10,00"}},
+	}}
+	if expenseWarning(report) != "" {
+		t.Fatal(expenseWarning(report))
+	}
+	days, _, pending, err := splitCashReport(report, time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
+	if err != nil || len(days) != 1 || len(pending) != 2 || days[0].FinalCents() != 9000 {
+		t.Fatal(days, pending, err)
+	}
+	for range 2 {
+		if err := repo.ReplaceUndated(ctx, 37, pending); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.ReplaceImportedDay(ctx, days[0], cash.BitzActor); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &App{ctx: ctx, hotel: &hotelRuntime{db: db, cash: repo, zone: time.UTC}}
+	f, err := a.FinanceDashboard("2027-01-01", "2027-01-01")
+	if err != nil || len(f.Undated) != 2 || f.UndatedCash != 1500 || f.UndatedTotal != 4500 || len(f.Expenses) != 1 || f.Expenses[0].Description != "Taxi" || f.BalanceCents != 9000 {
+		t.Fatal(f, err)
+	}
+	pdf, err := cash.ExpensesPDF(37, append(f.Expenses, f.Undated...), f.BalanceCents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Taxi", "Frete", "Material", "Sem data", "PIX", "75,00", "55,00"} {
+		if !bytes.Contains(pdf, []byte(want)) {
+			t.Fatal(want)
+		}
+	}
+	report.Moves = report.Moves[:1]
+	if expenseWarning(report) == "" {
+		t.Fatal("missing warning")
+	}
+	if err := repo.ReplaceUndated(ctx, 37, nil); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := repo.Undated(ctx); err != nil || len(items) != 0 {
+		t.Fatal(items, err)
+	}
+}

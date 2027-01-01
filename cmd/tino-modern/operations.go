@@ -22,6 +22,8 @@ type FinanceDayDTO struct {
 }
 
 type FinanceDTO struct {
+	Expenses, Undated                                 []cash.Expense
+	UndatedTotal, UndatedCash                         int64
 	Daily                                             []FinanceDayDTO
 	From, To, Label                                   string
 	OpeningCents, EntryCents, ExitCents, BalanceCents int64
@@ -76,6 +78,16 @@ func (a *App) FinanceDashboard(from, to string) (FinanceDTO, error) {
 		return FinanceDTO{}, err
 	}
 	result := financeSummary(from, to, days)
+	result.Undated, err = r.cash.Undated(a.ctx)
+	if err != nil {
+		return FinanceDTO{}, err
+	}
+	for _, item := range result.Undated {
+		result.UndatedTotal += item.Cents
+		if item.Method == "DINHEIRO" {
+			result.UndatedCash += item.Cents
+		}
+	}
 	receipts, err := r.cash.ReceiptsRange(a.ctx, from, to)
 	if err != nil {
 		return FinanceDTO{}, err
@@ -333,6 +345,9 @@ func financeSummary(from, to string, days []cash.Day) FinanceDTO {
 	for _, day := range days {
 		row := FinanceDayDTO{Date: day.Date, CashCents: day.MethodTotal("DINHEIRO"), CardCents: day.MethodTotal("CARTAO"), PixCents: day.MethodTotal("PIX"), EntryCents: day.EntryTotal(), ExitCents: day.ExitTotal(), NetCents: day.NetCents(), CashExitCents: day.CashExitTotal(), OpeningCents: day.OpeningCents, FinalCents: day.FinalCents()}
 		result.Daily = append(result.Daily, row)
+		for _, m := range day.Exits {
+			result.Expenses = append(result.Expenses, cash.NewExpense(day.Date, 0, m))
+		}
 		result.Movements += len(day.Entries) + len(day.Exits)
 		result.CashCents += row.CashCents
 		result.CardCents += row.CardCents

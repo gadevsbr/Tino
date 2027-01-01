@@ -671,7 +671,7 @@ class Flow:
         """GET /sistema/relatorio/caixas/<id>/A and parse summary rows."""
         self.stage = 'cash_report'
         cash_id = str(self.request.get('room') or '')
-        data = page.evaluate("""async (id) => {
+        data = page.evaluate(r"""async (id) => {
           const res = await fetch('/sistema/relatorio/caixas/' + id + '/A', {headers: {'X-Requested-With': 'XMLHttpRequest'}});
           if (!res.ok) return null;
           const html = await res.text();
@@ -687,16 +687,27 @@ class Flow:
           let node;
           while ((node = walker.nextNode())) {
             const t = (node.innerText || '').replace(/\s+/g, ' ').trim();
-            if (/^Recebimentos (Hospedagens|Reservas|Day Use|Restaurante|Vendas)$/.test(t)) section = t.replace('Recebimentos ', '');
-            if (t === 'Despesas' && node.children.length === 0) section = 'Despesas';
-            if (node.tagName === 'TR') {
-              const cells = [...node.querySelectorAll('td,th')].map(c => (c.innerText || '').replace(/\s+/g, ' ').trim());
-              if (cells.length >= 3 && /^\d{2}\/\d{2}\/(\d{2}|\d{4})/.test(cells[0])) {
-                movements.push({section, cells});
-              } else if (section === 'Despesas' && cells.length === 3 && /^\d+$/.test(cells[0])) {
-                movements.push({section, cells: ['', '', cells[1], cells[2]]});
-              }
+            const label = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/:$/, '').trim();
+            if (/^Recebimentos?\b/i.test(label) && !/\d/.test(label)) section = t.replace(/^Recebimentos?\s*/i, '') || 'Recebimento';
+            if (/^(?:despesas?|saidas?)(?: do caixa)?$/i.test(label) && !(node.tagName==='TD' && node.parentElement.cells.length>1)) section = 'Despesas';
+            if (/^(resumo|totais|saldo final|conferencia|formas de pagamento)$/i.test(label)) section = '';
+            if (node.tagName !== 'TR') continue;
+            const cells = [...node.cells].map(c => (c.textContent || '').replace(/\s+/g, ' ').trim());
+            if (cells.length < 2 || node.querySelector('table')) continue;
+            if (section !== 'Despesas') {
+              if (cells.length >= 3 && /^\d{2}\/\d{2}\/\d{2}/.test(cells[0])) movements.push({section,cells});
+              continue;
             }
+            // Some Bitz tables put an ID before the date or omit the date entirely.
+            if (cells.some(c => /^(?:(?:sub\s*total|total|saldo|resumo)\b|(?:despesas?|saídas?):?$)/i.test(c))) continue;
+            const valueIndex = cells.findLastIndex(c => /^(?:[-+−(]\s*)?(?:R\$|BRL)\s*[-+−]?\s*\d/i.test(c));
+            const last = valueIndex < 0 ? cells.length-1 : valueIndex;
+            if (last < 1 || (valueIndex < 0 && !/^[-+−(]?[\d.,]+\)?$/.test(cells[last]))) continue;
+            const value = cells.splice(last,1)[0];
+            const di = cells.findIndex(c => /^\d{2}\/\d{2}\/(?:\d{4}|\d{2})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/.test(c));
+            const date = di < 0 ? '' : cells.splice(di,1)[0];
+            if (cells.length > 1 && /^#?\d+$/.test(cells[0])) cells.shift();
+            movements.push({section,cells:[date,...(cells.length ? cells : ['Despesa']),value]});
           }
           const text = (doc.body.innerText || '').replace(/\s+/g, ' ');
           const grab = (re) => { const m = text.match(re); return m ? m[1] : ''; };
