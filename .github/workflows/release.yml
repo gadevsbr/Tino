@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.2
+    VERSION: 0.32.3
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Quando a busca comercial fica sem tarifa, o Tino consulta o calendário da OmniBees para identificar o mínimo de noites, bloqueios de chegada ou saída e falta de disponibilidade para a ocupação solicitada. Para um quarto, pode sugerir novas datas e mantém os hóspedes no resumo para revisão. Se a resposta for inconclusiva, oferece nova tentativa ou atendimento humano.
+          O Tino reúne as mensagens iniciais de cada hóspede após 5 segundos de silêncio, com limite de 12 segundos desde a primeira mensagem. Cumprimentos repetidos não acionam a transferência para um atendente. O orçamento aproveita datas e dados dos hóspedes enviados em sequência. Se a equipe assumir a conversa, o Tino cancela a resposta pendente.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
