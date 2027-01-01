@@ -157,10 +157,10 @@ func TestMinimumPackageRequiresNewReviewOnDateChange(t *testing.T) {
 		}
 		return r
 	}
-	for _, m := range []string{"orçamento", "30/12/2099", "01/01/2100", "1", "2", "0"} {
+	for _, m := range []string{"orçamento", "30/12/2099", "04/01/2100", "1", "2", "0"} {
 		send(m)
 	}
-	if r := send("sim"); calls != 0 || !strings.Contains(r.Text, "pacote mínimo") {
+	if r := send("alterar saída para 01/01/2100"); calls != 0 || !strings.Contains(r.Text, "pacote mínimo") {
 		t.Fatal(r)
 	}
 	if r := send("alterar saída para 04/01/2100"); calls != 0 || !strings.Contains(r.Text, "Diárias: 5") {
@@ -231,7 +231,7 @@ func TestWhatsAppDatePair(t *testing.T) {
 			if body == "31/12/2099" && (!strings.Contains(r.Text, "*saída*") || strings.Contains(r.Text, "check-out")) {
 				t.Fatal(r.Text)
 			}
-			if body == pair && (!strings.Contains(r.Text, "*3 diárias*") || !strings.Contains(r.Text, "*quartos*") || !strings.Contains(r.Text, "*Saída:* 03/01/")) {
+			if body == pair && (!strings.Contains(r.Text, "4 diárias") || !strings.Contains(r.Text, "31/12/") || !strings.Contains(r.Text, "04/01/")) {
 				t.Fatalf("%d %s", i, r.Text)
 			}
 		}

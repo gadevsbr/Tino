@@ -20,7 +20,14 @@ const editHelp = "O que deseja corrigir? Envie *chegada*, *saída*, quartos, adu
 
 func (a *App) review(ctx context.Context, s conversation.Session, p publicQuotePayload, note string) (commercial.QuoteReply, error) {
 	s.Type = reviewStep
-	p.Confirmed = false
+	if note == "" {
+		in, _ := parseQuoteDate(p.CheckIn)
+		out, _ := parseQuoteDate(p.CheckOut)
+		if _, prompt := alternativeStay(in, out); prompt != "" {
+			s.Type = suggestStay
+			note = prompt
+		}
+	}
 	data, err := json.Marshal(p)
 	if err != nil {
 		return commercial.QuoteReply{}, err
@@ -110,6 +117,10 @@ func (a *App) editReview(ctx context.Context, s conversation.Session, p publicQu
 		if !publicCheckInAllowed(in, time.Now()) {
 			p.Edit = "entrada"
 			return show("A entrada ficou no passado. Qual é a nova data de entrada?")
+		}
+		out, _ := parseQuoteDate(p.CheckOut)
+		if _, prompt := alternativeStay(in, out); prompt != "" {
+			return show("")
 		}
 		if p.Rooms > 6 {
 			return a.finishGroupQuote(ctx, s, p)

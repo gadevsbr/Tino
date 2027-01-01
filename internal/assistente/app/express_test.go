@@ -48,7 +48,7 @@ func TestExpressThroughCommercial(t *testing.T) {
 		{[]string{period, "4 adultos e 2 crianças de 5 e 7 anos"}, "5 pessoas"},
 		{[]string{period, "2 adultos", "1 criança de 18 anos"}, "*idade*"},
 		{[]string{period, "4 adultos, 2 quartos", "2 adultos sem crianças", "2 adultos e 1 criança de 3 anos"}, "Quarto 2: 2 adulto"},
-		{[]string{"31/12/2099/ 03/01, só um casal"}, "03/01/2100"},
+		{[]string{"31/12/2099/ 03/01, só um casal", "sim"}, "04/01/2100"},
 		{[]string{period + " para 2 adultos e 2 crianças de 4 e 7 anos"}, "7 anos"},
 	} {
 		var r commercial.Reply

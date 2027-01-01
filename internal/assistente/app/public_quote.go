@@ -29,7 +29,6 @@ type publicQuotePayload struct {
 	RoomData                                        []publicRoom
 	TotalAdults, TotalChildren                      int
 	GroupAges                                       []int
-	Confirmed                                       bool
 }
 
 func publicQuoteKey(account, contact string) string {
@@ -80,18 +79,44 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		}
 		return commercial.QuoteReply{Exact: true, DatePrompt: session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS", Text: prompt, Active: true}, nil
 	}
+	suggestArrival := func(in time.Time) (commercial.QuoteReply, error) {
+		session.Type = suggestStay
+		p.CheckOut = ""
+		_, prompt := alternativeStay(in, time.Time{})
+		return save(prompt)
+	}
 	if session.Type == reviewStep {
 		return a.editReview(ctx, session, p, text, fetch)
 	}
+	// A confirmation from a previous version referred to the original dates.
 	if session.Type == "PUBLIC_QUOTE_CONFIRM_PACKAGE" {
-		if in, valid := parseQuoteDate(p.CheckIn); !valid || !publicCheckInAllowed(in, time.Now()) {
-			return a.review(ctx, session, p, "A entrada ficou no passado. Envie *alterar datas*.")
+		if len(reviewDate.FindAllString(text, -1)) > 0 || commercial.WantsCorrection(text) {
+			return a.editReview(ctx, session, p, text, fetch)
 		}
-		if normalized == "sim" || normalized == "confirmar" || normalized == "confirmo" {
-			p.Confirmed = true
-			return a.finishPublicRooms(ctx, session, p, fetch)
+		return a.review(ctx, session, p, "")
+	}
+	if session.Type == suggestStay {
+		in, _ := parseQuoteDate(p.CheckIn)
+		out, _ := parseQuoteDate(p.CheckOut)
+		dates, prompt := alternativeStay(in, out)
+		switch normalized {
+		case "sim", "confirmar", "confirmo", "ok", "pode ser", "sim, pode ser", "pode consultar":
+			text = dates
+		case "não", "nao", "corrigir", "alterar datas":
+			if p.Rooms > 0 {
+				return a.editReview(ctx, session, p, "alterar datas", fetch)
+			}
+			session.Type = "PUBLIC_QUOTE_CHECKIN"
+			return save("Envie a nova *chegada* e a nova *saída*.")
+		default:
+			if datesInMessage, _ := commercial.StayInput(text); p.Rooms == 0 && len(datesInMessage) == 0 {
+				return save(prompt)
+			}
 		}
-		return a.editReview(ctx, session, p, text, fetch)
+		if p.Rooms > 0 {
+			return a.editReview(ctx, session, p, text, fetch)
+		}
+		session.Type = "PUBLIC_QUOTE_CHECKIN"
 	}
 	if session.Type == "PUBLIC_QUOTE_ROOM_AGES" {
 		remaining := p.ExpectedAges - len(p.CurrentAges)
@@ -128,6 +153,9 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 				}
 				p.CheckIn = in.Format("02/01/2006")
 				if len(dates) == 1 {
+					if closedArrival(in) {
+						return suggestArrival(in)
+					}
 					session.Type = "PUBLIC_QUOTE_CHECKOUT"
 					return save(fmt.Sprintf("Sua *chegada* é dia *%s*. Qual é a data da *saída*, o dia em que você vai embora?", p.CheckIn))
 				}
@@ -138,6 +166,10 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 				return save(fmt.Sprintf("Você chega em *%s*. A *saída* precisa ser depois da chegada. Se ficar uma noite, a saída será em *%s*. Que dia você vai embora?", p.CheckIn, in.AddDate(0, 0, 1).Format("02/01/2006")))
 			}
 			p.CheckOut = out.Format("02/01/2006")
+			if _, prompt := alternativeStay(in, out); prompt != "" {
+				session.Type = suggestStay
+				return save(prompt)
+			}
 			session.Type = "PUBLIC_QUOTE_ROOMS"
 			text, p.PendingGuests = p.PendingGuests, ""
 			fromDates = true
@@ -272,6 +304,9 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 			return commercial.QuoteReply{Text: "Qual é a data da sua *chegada* ao hotel? Envie dia, mês e ano, a partir de hoje.", Active: true, Exact: true}, nil
 		}
 		p.CheckIn = date.Format("02/01/2006")
+		if closedArrival(date) {
+			return suggestArrival(date)
+		}
 		session.Type = "PUBLIC_QUOTE_CHECKOUT"
 		return save(fmt.Sprintf("Sua *chegada* é dia *%s*.\nQual é a data da *saída*, o dia em que você vai embora?", p.CheckIn))
 	case "PUBLIC_QUOTE_CHECKOUT":
@@ -281,6 +316,10 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 			return commercial.QuoteReply{Text: fmt.Sprintf("Você chega em *%s*. A *saída* é o dia em que você vai embora.\nSe ficar uma noite, por exemplo, a saída será em *%s*. Que dia você vai embora?", p.CheckIn, checkIn.AddDate(0, 0, 1).Format("02/01/2006")), Active: true, Exact: true}, nil
 		}
 		p.CheckOut = date.Format("02/01/2006")
+		if _, prompt := alternativeStay(checkIn, date); prompt != "" {
+			session.Type = suggestStay
+			return save(prompt)
+		}
 		session.Type = "PUBLIC_QUOTE_ROOMS"
 		return save(stayDates(checkIn, date))
 	case "PUBLIC_QUOTE_ROOMS":
@@ -376,15 +415,6 @@ func (a *App) nextRoom(ctx context.Context, session conversation.Session, p publ
 func (a *App) finishPublicRooms(ctx context.Context, session conversation.Session, p publicQuotePayload, fetch func(context.Context, omnibees.Search) (omnibees.Result, error)) (commercial.QuoteReply, error) {
 	checkIn, _ := parseQuoteDate(p.CheckIn)
 	checkOut, _ := parseQuoteDate(p.CheckOut)
-	if label, min, needs := packageRule(checkIn, checkOut); needs && !p.Confirmed {
-		session.Type = "PUBLIC_QUOTE_CONFIRM_PACKAGE"
-		data, _ := json.Marshal(p)
-		session.Payload = string(data)
-		if err := a.sessions.Save(ctx, session); err != nil {
-			return commercial.QuoteReply{}, err
-		}
-		return commercial.QuoteReply{Text: packagePrompt(label, min, checkIn, checkOut) + " Você também pode corrigir as datas.", Active: true, Exact: true}, nil
-	}
 	stop, err := commercial.StartSearch(ctx)
 	if err != nil {
 		return commercial.QuoteReply{}, err
