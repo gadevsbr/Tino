@@ -136,3 +136,31 @@ func TestProtectedActivationAndTakeover(t *testing.T) {
 		t.Fatal("sending during disconnection")
 	}
 }
+
+func TestLinkedAccountIgnoresPeerReply(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "transport.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := &Service{domainDB: db}
+	if err := s.ensureTransportSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{"comercial", "operacao"} {
+		id := "sent-" + account
+		if _, err := db.Exec("INSERT INTO whatsapp_transport_sent VALUES(?,?)", account, id); err != nil {
+			t.Fatal(err)
+		}
+		if !s.wasSent(ctx, id) || s.wasSent(ctx, "manual-"+account) {
+			t.Fatal(account)
+		}
+		evt := &events.Message{}
+		evt.Info.ID = id
+		evt.Info.Chat = types.NewJID("5511999999999", types.DefaultUserServer)
+		evt.Info.Sender = evt.Info.Chat
+		evt.Message = &wa.Message{Conversation: proto.String("Data inválida. Envie o check-in em DD/MM/AAAA.")}
+		s.onEvent(evt)
+	}
+}

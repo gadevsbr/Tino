@@ -490,6 +490,11 @@ func (s *Service) onEvent(raw any) {
 		}
 		return
 	}
+	// All linked accounts share the sent-ID registry. A reply sent by one
+	// arrives as an inbound message on the other, even via LID or offline sync.
+	if ok && evt != nil && !evt.Info.IsFromMe && evt.Info.ID != "" && s.wasSent(context.Background(), string(evt.Info.ID)) {
+		return
+	}
 	// Even a sticker, reaction or attachment ends the silence after a quote.
 	if ok && evt != nil && evt.Message != nil && !evt.Info.IsFromMe && individualJID(evt.Info.Chat) && evt.Message.GetProtocolMessage() == nil && s.commercial != nil {
 		contact := s.resolvePhone(context.Background(), evt.Info.Sender, evt.Info.SenderAlt)

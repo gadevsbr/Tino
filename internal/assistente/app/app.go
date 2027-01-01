@@ -69,6 +69,18 @@ func (a *App) EnableOperations(run func(context.Context) (string, error), status
 }
 
 func (a *App) Handle(ctx context.Context, user, messageID, text string) (string, error) {
+	// Older installations may echo a prompt back under a fresh message ID.
+	normalized := utils.Normalize(text)
+	switch normalized {
+	case "data invalida envie o check in em dd mm aaaa", "check out invalido informe uma data posterior ao check in em dd mm aaaa", "orcamento cancelado", "orcamento cancelado quando quiser envie orcamento de novo", "orcamento qual a data de check in envie dd mm aaaa para desistir envie cancelar":
+		return "", nil
+	case "cancelar orcamento", "cancelar o orcamento", "orcamento cancelar":
+		session, active, err := a.sessions.Active(ctx, user)
+		if err != nil || !active || !strings.HasPrefix(session.Type, "QUOTE_") {
+			return "", err
+		}
+		return a.handleQuoteSession(ctx, session, "cancelar")
+	}
 	if match := regexp.MustCompile(`^checkin\s+(sim|nao)\s+(\d{3})$`).FindStringSubmatch(utils.Normalize(text)); len(match) > 0 {
 		number, _ := strconv.Atoi(match[2])
 		confirmed := match[1] == "sim"

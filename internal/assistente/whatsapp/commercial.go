@@ -127,6 +127,7 @@ func paymentConfirmationCode(text string) string {
 
 func (s *Service) ensureTransportSchema(ctx context.Context) error {
 	_, err := s.domainDB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS whatsapp_transport_sent(account TEXT NOT NULL,message_id TEXT NOT NULL,PRIMARY KEY(account,message_id));
+CREATE INDEX IF NOT EXISTS idx_transport_sent_message ON whatsapp_transport_sent(message_id);
 CREATE TABLE IF NOT EXISTS whatsapp_catalog_deliveries(account TEXT NOT NULL,contact TEXT NOT NULL,quote_id TEXT NOT NULL,owner TEXT NOT NULL,product_id TEXT NOT NULL,category TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(account,contact,quote_id,owner,product_id));
 CREATE TABLE IF NOT EXISTS whatsapp_commercial_tests(account TEXT NOT NULL,operator TEXT NOT NULL,PRIMARY KEY(account,operator));
 CREATE TABLE IF NOT EXISTS commercial_payment_proofs(id TEXT PRIMARY KEY,account TEXT NOT NULL,contact TEXT NOT NULL,chat_jid TEXT NOT NULL,media_type TEXT NOT NULL,file_name TEXT NOT NULL,data BLOB NOT NULL,created_at TEXT NOT NULL);`)
@@ -151,7 +152,7 @@ func (s *Service) wasSent(ctx context.Context, id string) bool {
 		return true
 	}
 	var n int
-	err := s.domainDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM whatsapp_transport_sent WHERE account=? AND message_id=?`, s.accountJID(), id).Scan(&n)
+	err := s.domainDB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM whatsapp_transport_sent WHERE message_id=?)`, id).Scan(&n)
 	// A database failure must not turn our own outbound reply into an admin command.
 	return err != nil || n > 0
 }
