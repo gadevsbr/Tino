@@ -49,7 +49,10 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("não consegui puxar o caixa %d: %v. Se o caixa trocou, manda /caixa com o link novo", cashID, err)
 	}
-	days, opening, undated := splitCashReport(report, time.Now())
+	days, opening, undated, err := splitCashReport(report, time.Now())
+	if err != nil {
+		return nil, nil, "", err
+	}
 	if len(days) == 0 {
 		return nil, nil, "", fmt.Errorf("relatório do caixa %d veio sem movimentações com data", cashID)
 	}
@@ -84,27 +87,38 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 }
 
 // The Bitz opening belongs to the whole report, never to a payment method.
-func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, []cash.Movement) {
+func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, []cash.Movement, error) {
 	opening := int64(0)
 	for _, row := range report.Rows {
 		if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(row[0]), ":"), "saldo inicial") {
-			opening = parseBRL(row[1])
+			var ok bool
+			opening, ok = parseBRL(row[1])
+			if !ok {
+				return nil, 0, nil, fmt.Errorf("saldo inicial ilegível no Bitz. Confira o relatório antes de importar")
+			}
 		}
 	}
 	days := map[string]*cash.Day{}
 	var undated []cash.Movement
-	for _, move := range report.Moves {
+	for index, move := range report.Moves {
 		if len(move.Cells) < 3 {
 			continue
 		}
-		value := parseBRL(move.Cells[len(move.Cells)-1])
+		value, ok := parseBRL(move.Cells[len(move.Cells)-1])
+		if !ok {
+			date := "sem data"
+			if match := moveDateRE.FindString(strings.TrimSpace(move.Cells[0])); match != "" {
+				date = match
+			}
+			return nil, 0, nil, fmt.Errorf("valor ilegível no movimento %d do Bitz (%s). Confira o relatório. Nenhum dia foi alterado", index+1, date)
+		}
 		desc := moveDescription(move)
 		expense := move.Section == "Despesas"
 		if expense && value < 0 {
 			value = -value
 		}
 		m := moveDateRE.FindStringSubmatch(strings.TrimSpace(move.Cells[0]))
-		if m == nil && expense {
+		if m == nil && expense && value != 0 {
 			undated = append(undated, cash.Movement{Kind: "saida", Method: "DINHEIRO", Description: desc + " (sem data no Bitz)", Cents: value})
 			continue
 		}
@@ -122,11 +136,24 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 			day = &cash.Day{Date: date}
 			days[date] = day
 		}
-		if expense {
-			day.Exits = append(day.Exits, cash.Movement{Kind: "saida", Description: desc, Cents: value})
+		// A zero row still identifies a business date, but is not a transaction.
+		if value == 0 {
 			continue
 		}
-		day.Entries = append(day.Entries, cash.Movement{Kind: "entrada", Method: moveMethod(move.Cells), Description: desc, Cents: value})
+		method := "DINHEIRO"
+		if !expense {
+			method = moveMethod(move.Cells)
+		}
+		if value < 0 {
+			expense = true
+			value = -value
+			desc = "Estorno " + method + " - " + desc
+		}
+		if expense {
+			day.Exits = append(day.Exits, cash.Movement{Kind: "saida", Method: method, Description: desc, Cents: value})
+			continue
+		}
+		day.Entries = append(day.Entries, cash.Movement{Kind: "entrada", Method: method, Description: desc, Cents: value})
 	}
 	dates := make([]string, 0, len(days))
 	for date := range days {
@@ -134,7 +161,7 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 	}
 	sort.Strings(dates)
 	if len(dates) == 0 {
-		return nil, opening, undated
+		return nil, opening, undated, nil
 	}
 	ordered := make([]cash.Day, 0, len(dates))
 	balance := opening
@@ -149,7 +176,7 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 	if today := now.Format("2006-01-02"); report.Closed == "" && dates[len(dates)-1] < today {
 		ordered = append(ordered, cash.Day{Date: today, Bitz: true, OpeningCents: balance})
 	}
-	return ordered, opening, undated
+	return ordered, opening, undated, nil
 }
 
 func moveMethod(cells []string) string {
@@ -184,13 +211,29 @@ func moveDescription(move bitz.CashMove) string {
 	return section + uh
 }
 
-func parseBRL(value string) int64 {
-	negative := strings.Contains(value, "-")
-	value = strings.NewReplacer("R$", "", "BRL", "", ".", "", ",", ".", " ", "", "-", "").Replace(value)
-	f, _ := strconv.ParseFloat(value, 64)
-	cents := int64(f*100 + 0.5)
-	if negative {
-		return -cents
+// Bitz normally uses Brazilian grouping. Parse cents without floating point.
+var cashAmountRE = regexp.MustCompile(`^([+-]?)(?:R\$|BRL)?([+-]?)([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+)(?:[,.]([0-9]{1,2}))?$`)
+
+func parseBRL(value string) (int64, bool) {
+	s := strings.ReplaceAll(strings.ToUpper(strings.Join(strings.Fields(value), "")), "−", "-")
+	parens := strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")")
+	if parens {
+		s = s[1 : len(s)-1]
 	}
-	return cents
+	m := cashAmountRE.FindStringSubmatch(s)
+	if m == nil || len(m[1]+m[2]) > 1 || parens && m[1]+m[2] != "" {
+		return 0, false
+	}
+	if strings.Contains(m[3], ".") && m[4] != "" && !strings.Contains(s, ",") {
+		return 0, false
+	}
+	digits := strings.ReplaceAll(m[3], ".", "") + (m[4] + "00")[:2]
+	cents, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	if parens || m[1]+m[2] == "-" {
+		cents = -cents
+	}
+	return cents, true
 }

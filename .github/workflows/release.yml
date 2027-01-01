@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.4
+    VERSION: 0.32.5
 
 jobs:
   release:
@@ -87,9 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          O /caixa separa os recebimentos de cada dia por dinheiro, cartão e PIX. O saldo final de cada dia passa para a abertura do próximo, sem aumentar o dinheiro recebido. Despesas sem data entram somente no consolidado do comando. O painel financeiro mostra os valores diários e calcula o saldo do período sem duplicar fechamentos. Execute /caixa novamente para gerar os PDFs atualizados.
-
-          O orçamento interpreta melhor datas de chegada e saída, hóspedes por quarto, casais, crianças numeradas e idades em anos e meses. O Tino pede o mês quando faltam dados e diferencia tipos de cama de quantidade de hóspedes. Fluxo validado em 100 cenários simulados.
+          Correção do erro 275 no /caixa. O Tino ignora lançamentos de valor zero e registra recebimentos negativos como estornos nas saídas, preservando a forma de pagamento e o saldo anterior. Se um valor estiver ilegível, a importação avisa antes de gravar os dias. Execute /caixa novamente após atualizar.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@

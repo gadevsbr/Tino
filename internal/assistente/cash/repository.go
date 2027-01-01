@@ -479,7 +479,7 @@ func (r *Repository) ReplaceImportedDay(ctx context.Context, day Day, actor stri
 		for _, m := range items {
 			index++
 			method := m.Method
-			if kind == "EXIT" {
+			if kind == "EXIT" && method == "" {
 				method = "DINHEIRO"
 			}
 			if _, err = tx.ExecContext(ctx, `INSERT INTO cash_movements(business_date,kind,method,amount_cents,description,actor,message_id,created_at) VALUES(?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))`, day.Date, kind, method, m.Cents, m.Description, actor, fmt.Sprintf("bitz-caixa:%s:%d", day.Date, index)); err != nil {

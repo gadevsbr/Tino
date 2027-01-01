@@ -20,16 +20,16 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 		{Section: "Despesas", Cells: []string{"31/12/26", "Compra", "-10,00"}},
 		{Section: "Despesas", Cells: []string{"", "", "Outra", "-20,00"}},
 	}}
-	days, opening, pending := splitCashReport(report, time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
-	if len(days) != 2 || opening != 10000 || len(pending) != 1 || pending[0].Cents != 2000 || days[0].ExitTotal() != 1000 || days[0].NetCents()+opening != 24431851 {
+	days, opening, pending, err := splitCashReport(report, time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
+	if err != nil || len(days) != 2 || opening != 10000 || len(pending) != 1 || pending[0].Cents != 2000 || days[0].ExitTotal() != 1000 || days[0].NetCents()+opening != 24431851 {
 		t.Fatalf("%+v %d %+v", days, opening, pending)
 	}
 	pdf, err := cash.PDF(days[1], time.UTC)
 	if err != nil || !bytes.Contains(pdf, []byte("DINHEIRO: R$ 460,50")) || !bytes.Contains(pdf, []byte("CAIXA FINAL: R$ 255350,12")) || bytes.Contains(pdf, []byte("244779,01")) {
 		t.Fatalf("PDF incorreto: %v", err)
 	}
-	next, _, _ := splitCashReport(report, time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC))
-	if len(next) != 3 || next[2].OpeningCents != 25535012 || next[2].FinalCents() != 25535012 || next[2].FinalMethodTotal("DINHEIRO") != 0 {
+	next, _, _, err := splitCashReport(report, time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC))
+	if err != nil || len(next) != 3 || next[2].OpeningCents != 25535012 || next[2].FinalCents() != 25535012 || next[2].FinalMethodTotal("DINHEIRO") != 0 {
 		t.Fatal(next)
 	}
 	ctx := context.Background()
@@ -75,5 +75,56 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 	}
 	if day, err := repo.ByDate(ctx, date); err != nil || day.OpeningCents != 5000 {
 		t.Fatal(day, err)
+	}
+}
+
+func TestBitzZeroAndRefund(t *testing.T) {
+	now := time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC)
+	report := bitz.CashReport{Rows: [][2]string{{"Saldo inicial", "100,00"}}, Moves: []bitz.CashMove{
+		{Cells: []string{"20/12/2026", "PIX", "R$ 0,00"}},
+		{Cells: []string{"20/12/2026", "PIX", "R$ 50,00"}},
+		{Cells: []string{"20/12/2026", "PIX", "−R$ 15,20"}},
+		{Section: "Despesas", Cells: []string{"20/12/2026", "Compra", "-4,80"}},
+		{Section: "Despesas", Cells: []string{"20/12/2026", "Compra", "0"}},
+	}}
+	days, _, _, err := splitCashReport(report, now)
+	if err != nil || len(days) != 1 {
+		t.Fatal(days, err)
+	}
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "cash.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := cash.NewRepository(db, time.UTC)
+	for range 2 {
+		if saved, err := repo.ReplaceImportedDay(ctx, days[0], cash.BitzActor); !saved || err != nil {
+			t.Fatal(saved, err)
+		}
+	}
+	day, err := repo.ByDate(ctx, "2026-12-20")
+	if err != nil || len(day.Entries) != 1 || len(day.Exits) != 2 || day.Exits[0].Method != "PIX" || day.ExitTotal() != 2000 || day.FinalCents() != 13000 || day.MethodTotal("DINHEIRO") != 0 {
+		t.Fatal(day, err)
+	}
+	report.Moves[2].Cells[2] = "indisponível"
+	if days, _, _, err := splitCashReport(report, now); err == nil || len(days) > 0 {
+		t.Fatal(days, err)
+	}
+	report.Moves = report.Moves[:1]
+	if days, _, _, err := splitCashReport(report, now); err != nil || len(days) != 1 || days[0].FinalCents() != 10000 || len(days[0].Entries) != 0 {
+		t.Fatal(days, err)
+	}
+}
+func TestBitzAmounts(t *testing.T) {
+	for s, want := range map[string]int64{"R$ 1.234,56": 123456, "BRL 10,5": 1050, "(R$ 5,10)": -510, "R$ -0,01": -1, "1.234": 123400, "12.55": 1255, "0": 0} {
+		if got, ok := parseBRL(s); !ok || got != want {
+			t.Errorf("%s: %d %v", s, got, ok)
+		}
+	}
+	for _, s := range []string{"", "--", "1,2,3", "R$", "NaN", "1.234.55", "12,345", "999999999999999999999"} {
+		if _, ok := parseBRL(s); ok {
+			t.Error(s)
+		}
 	}
 }
