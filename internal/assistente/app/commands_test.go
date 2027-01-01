@@ -178,7 +178,7 @@ func TestCashCloseReopenHistoryAndOperations(t *testing.T) {
 		t.Fatalf("reopen=%q", reply)
 	}
 	reply, _ = a.Handle(ctx, "u", "6", "caixa "+time.Now().Format("02/01/2006"))
-	if !strings.Contains(reply, "R$ 150,00") {
+	if !strings.Contains(reply, "Fechamento em dinheiro: R$ 100,00") || !strings.Contains(reply, "PIX: R$ 50,00") {
 		t.Fatalf("history=%q", reply)
 	}
 	for input, want := range map[string]string{"backup agora": "backup ok", "status backup": "backup status", "saude": "saude ok"} {

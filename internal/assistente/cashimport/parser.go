@@ -103,12 +103,17 @@ func Parse(filename string, data []byte) (Document, error) {
 	if doc.OpeningCents == 0 {
 		doc.Warnings = append(doc.Warnings, "saldo inicial zerado ou não identificado")
 	}
+	cashOnly := strings.Contains(strings.ReplaceAll(plain, " ", ""), "(EMDINHEIRO)")
 	var in, out int64
 	for _, m := range doc.Entries {
-		in += m.Cents
+		if !cashOnly || m.Method == "DINHEIRO" {
+			in += m.Cents
+		}
 	}
 	for _, m := range doc.Exits {
-		out += m.Cents
+		if !cashOnly || m.Method == "" || m.Method == "DINHEIRO" {
+			out += m.Cents
+		}
 	}
 	calculated := doc.OpeningCents + in - out
 	if calculated != doc.FinalCents {
@@ -215,7 +220,10 @@ func parseExits(rows []row, modern bool) []Movement {
 	}
 	for _, r := range rows {
 		u := strings.ReplaceAll(normalize(rowText(r)), " ", "")
-		if strings.Contains(u, "CAIXAFINAL") || strings.Contains(u, "GERADOEM") || strings.Contains(u, "DINHEIRO:") {
+		if strings.Contains(u, "CAIXAFINAL") {
+			break
+		}
+		if strings.Contains(u, "GERADOEM") || strings.Contains(u, "DINHEIRO:") {
 			continue
 		}
 		halves := []row{{}, {}}
@@ -228,7 +236,12 @@ func parseExits(rows []row, modern bool) []Movement {
 		}
 		for _, c := range halves {
 			if m, ok := movement(rowText(c)); ok {
-				m.Method = ""
+				desc := strings.ReplaceAll(normalize(m.Description), " ", "")
+				for _, method := range []string{"PIX", "CARTAO"} {
+					if strings.HasPrefix(desc, "["+method+"]") || strings.HasPrefix(desc, "ESTORNO"+method) {
+						m.Method = method
+					}
+				}
 				out = append(out, m)
 			}
 		}

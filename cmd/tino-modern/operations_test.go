@@ -58,7 +58,7 @@ func TestOperationalDashboardReceiptsAndAdvances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dashboard.EntryCents != 26500 || dashboard.ExitCents != 5000 || dashboard.BalanceCents != 31500 || dashboard.Receipts != 1 {
+	if dashboard.EntryCents != 26500 || dashboard.ExitCents != 5000 || dashboard.BalanceCents != 5000 || dashboard.Receipts != 1 {
 		t.Fatalf("totais inesperados: %#v", dashboard)
 	}
 	receipts, err := a.ListReceipts("2026-09-28", "2026-09-28")

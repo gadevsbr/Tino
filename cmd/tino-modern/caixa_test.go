@@ -25,11 +25,11 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 		t.Fatalf("%+v %d %+v", days, opening, pending)
 	}
 	pdf, err := cash.PDF(days[1], time.UTC)
-	if err != nil || !bytes.Contains(pdf, []byte("DINHEIRO: R$ 460,50")) || !bytes.Contains(pdf, []byte("CAIXA FINAL: R$ 255350,12")) || bytes.Contains(pdf, []byte("244779,01")) {
+	if err != nil || !bytes.Contains(pdf, []byte("DINHEIRO: R$ 460,50")) || !bytes.Contains(pdf, []byte("CAIXA FINAL: R$ 550,50")) || bytes.Contains(pdf, []byte("244779,01")) {
 		t.Fatalf("PDF incorreto: %v", err)
 	}
 	next, _, _, err := splitCashReport(report, time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC))
-	if err != nil || len(next) != 3 || next[2].OpeningCents != 25535012 || next[2].FinalCents() != 25535012 || next[2].FinalMethodTotal("DINHEIRO") != 0 {
+	if err != nil || len(next) != 3 || next[2].OpeningCents != 55050 || next[2].FinalCents() != 55050 || next[2].FinalMethodTotal("DINHEIRO") != 55050 {
 		t.Fatal(next)
 	}
 	ctx := context.Background()
@@ -46,7 +46,7 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 	if err := repo.AddDate(ctx, date, "EXIT", "", 2000, "Outra (sem data no Bitz)", cash.BitzActor, "old"); err != nil {
 		t.Fatal(err)
 	}
-	if old, err := repo.ByDate(ctx, date); err != nil || old.FinalCents() != 24431851 || old.FinalMethodTotal("DINHEIRO") != 0 {
+	if old, err := repo.ByDate(ctx, date); err != nil || old.FinalCents() != 24431851 || old.MethodTotal("DINHEIRO") != 0 {
 		t.Fatal(old, err)
 	}
 	for range 2 {
@@ -61,10 +61,10 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := financeSummary(days[0].Date, date, stored)
-	if len(f.Daily) != 2 || f.BalanceCents != 25535012 || f.CashCents != 46050 || f.Movements != 5 {
+	if len(f.Daily) != 2 || f.BalanceCents != 55050 || f.CashCents != 46050 || f.Movements != 5 {
 		t.Fatalf("%+v", f)
 	}
-	if row := f.Daily[1]; row.CashCents != 46050 || row.CardCents != 210960 || row.PixCents != 846151 || row.NetCents != 1103161 || row.ExitCents != 0 || row.OpeningCents != 24431851 || row.FinalCents != 25535012 {
+	if row := f.Daily[1]; row.CashCents != 46050 || row.CardCents != 210960 || row.PixCents != 846151 || row.NetCents != 1103161 || row.ExitCents != 0 || row.OpeningCents != 9000 || row.FinalCents != 55050 {
 		t.Fatalf("%+v", row)
 	}
 	if err := repo.OpenDate(ctx, date, 5000, "manual"); err != nil {
@@ -104,7 +104,7 @@ func TestBitzZeroAndRefund(t *testing.T) {
 		}
 	}
 	day, err := repo.ByDate(ctx, "2026-12-20")
-	if err != nil || len(day.Entries) != 1 || len(day.Exits) != 2 || day.Exits[0].Method != "PIX" || day.ExitTotal() != 2000 || day.FinalCents() != 13000 || day.MethodTotal("DINHEIRO") != 0 {
+	if err != nil || len(day.Entries) != 1 || len(day.Exits) != 2 || day.Exits[0].Method != "PIX" || day.ExitTotal() != 2000 || day.FinalCents() != 9520 || day.MethodTotal("DINHEIRO") != 0 {
 		t.Fatal(day, err)
 	}
 	report.Moves[2].Cells[2] = "indisponível"
@@ -126,5 +126,26 @@ func TestBitzAmounts(t *testing.T) {
 		if _, ok := parseBRL(s); ok {
 			t.Error(s)
 		}
+	}
+}
+
+func TestCarryOnlyPhysicalCash(t *testing.T) {
+	report := bitz.CashReport{Rows: [][2]string{{"Saldo inicial em dinheiro:", "100,00"}, {"Saldo inicial:", "244.318,51"}}, Moves: []bitz.CashMove{
+		{Cells: []string{"01/01/27", "Dinheiro", "460,50"}},
+		{Cells: []string{"01/01/27", "PIX", "8.461,51"}},
+		{Cells: []string{"01/01/27", "Cartão", "2.109,60"}},
+		{Section: "Despesas", Cells: []string{"01/01/27", "Cartão", "Compra", "35,00"}},
+		{Section: "Despesas", Cells: []string{"01/01/27", "PIX", "Compra", "25,00"}},
+		{Section: "Despesas", Cells: []string{"01/01/27", "Dinheiro", "Compra", "20,00"}},
+		{Cells: []string{"02/01/27", "Cartão", "-50,00"}},
+		{Cells: []string{"02/01/27", "Dinheiro", "-10,00"}},
+	}}
+	days, _, _, err := splitCashReport(report, time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC))
+	if err != nil || len(days) != 2 {
+		t.Fatal(days, err)
+	}
+	f := financeSummary(days[0].Date, days[1].Date, days)
+	if f.OpeningCents != 10000 || f.Daily[0].CashExitCents != 2000 || f.Daily[0].FinalCents != 54050 || f.Daily[1].OpeningCents != 54050 || f.BalanceCents != 53050 || f.ExitCents != 14000 || f.EntryCents != 1103161 {
+		t.Fatalf("%+v", f)
 	}
 }

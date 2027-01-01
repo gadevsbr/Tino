@@ -17,8 +17,8 @@ import (
 )
 
 type FinanceDayDTO struct {
-	Date                                                                                      string
-	CashCents, CardCents, PixCents, EntryCents, ExitCents, NetCents, OpeningCents, FinalCents int64
+	Date                                                                                                     string
+	CashCents, CardCents, PixCents, EntryCents, ExitCents, NetCents, CashExitCents, OpeningCents, FinalCents int64
 }
 
 type FinanceDTO struct {
@@ -331,7 +331,7 @@ func financeSummary(from, to string, days []cash.Day) FinanceDTO {
 		result.OpeningCents = days[0].OpeningCents
 	}
 	for _, day := range days {
-		row := FinanceDayDTO{Date: day.Date, CashCents: day.MethodTotal("DINHEIRO"), CardCents: day.MethodTotal("CARTAO"), PixCents: day.MethodTotal("PIX"), EntryCents: day.EntryTotal(), ExitCents: day.ExitTotal(), NetCents: day.NetCents(), OpeningCents: day.OpeningCents, FinalCents: day.FinalCents()}
+		row := FinanceDayDTO{Date: day.Date, CashCents: day.MethodTotal("DINHEIRO"), CardCents: day.MethodTotal("CARTAO"), PixCents: day.MethodTotal("PIX"), EntryCents: day.EntryTotal(), ExitCents: day.ExitTotal(), NetCents: day.NetCents(), CashExitCents: day.CashExitTotal(), OpeningCents: day.OpeningCents, FinalCents: day.FinalCents()}
 		result.Daily = append(result.Daily, row)
 		result.Movements += len(day.Entries) + len(day.Exits)
 		result.CashCents += row.CashCents
@@ -340,6 +340,8 @@ func financeSummary(from, to string, days []cash.Day) FinanceDTO {
 		result.EntryCents += row.EntryCents
 		result.ExitCents += row.ExitCents
 	}
-	result.BalanceCents = result.OpeningCents + result.EntryCents - result.ExitCents
+	if len(days) > 0 {
+		result.BalanceCents = days[len(days)-1].FinalCents()
+	}
 	return result
 }

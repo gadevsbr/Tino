@@ -347,14 +347,7 @@ func (a *App) Handle(ctx context.Context, user, messageID, text string) (string,
 		if err != nil {
 			return "", err
 		}
-		if day.Bitz {
-			return cashDaySummary(day), nil
-		}
-		state := "ABERTO"
-		if day.ClosedAt != "" {
-			state = "FECHADO"
-		}
-		return fmt.Sprintf("💰 CAIXA — %s [%s]\n\nCaixa inicial: %s\n\nENTRADAS\nDinheiro: %s\nCartão: %s\nPIX: %s\nTotal entradas: %s\n\nSaídas: %s\n\nCAIXA FINAL\nDinheiro: %s\nCartão: %s\nPIX: %s\nTotal final: %s", day.Date, state, cash.Money(day.OpeningCents), cash.Money(day.MethodTotal("DINHEIRO")), cash.Money(day.MethodTotal("CARTAO")), cash.Money(day.MethodTotal("PIX")), cash.Money(day.EntryTotal()), cash.Money(day.ExitTotal()), cash.Money(day.FinalMethodTotal("DINHEIRO")), cash.Money(day.FinalMethodTotal("CARTAO")), cash.Money(day.FinalMethodTotal("PIX")), cash.Money(day.FinalCents())), nil
+		return cashDaySummary(day), nil
 	case commands.CashReport:
 		return "", nil
 	case commands.CashClose:
@@ -990,25 +983,21 @@ func cashDaySummary(day cash.Day) string {
 	if day.ClosedAt != "" {
 		state = "FECHADO"
 	}
-	if day.Bitz {
-		return fmt.Sprintf("💰 CAIXA %s — %s\nAbertura: %s\n\nENTRADAS DO DIA\nDinheiro: %s\nCartão: %s\nPIX: %s\nTotal entradas: %s\nSaídas: %s\n\nCAIXA FINAL: %s", state, day.Date, cash.Money(day.OpeningCents), cash.Money(day.MethodTotal("DINHEIRO")), cash.Money(day.MethodTotal("CARTAO")), cash.Money(day.MethodTotal("PIX")), cash.Money(day.EntryTotal()), cash.Money(day.ExitTotal()), cash.Money(day.FinalCents()))
-	}
-	return fmt.Sprintf("💰 CAIXA %s — %s\nDinheiro: %s\nCartão: %s\nPIX: %s\nSaídas: %s\nTotal final: %s", state, day.Date, cash.Money(day.FinalMethodTotal("DINHEIRO")), cash.Money(day.FinalMethodTotal("CARTAO")), cash.Money(day.FinalMethodTotal("PIX")), cash.Money(day.ExitTotal()), cash.Money(day.FinalCents()))
+	return fmt.Sprintf("💰 CAIXA %s — %s\nAbertura em dinheiro: %s\nDinheiro recebido: %s\nSaídas em dinheiro: %s\n*Fechamento em dinheiro: %s*\n\nCartão: %s\nPIX: %s\nTotal entradas: %s\nTotal saídas: %s", state, day.Date, cash.Money(day.OpeningCents), cash.Money(day.MethodTotal("DINHEIRO")), cash.Money(day.CashExitTotal()), cash.Money(day.FinalCents()), cash.Money(day.MethodTotal("CARTAO")), cash.Money(day.MethodTotal("PIX")), cash.Money(day.EntryTotal()), cash.Money(day.ExitTotal()))
 }
 
 func cashRangeSummary(days []cash.Day) string {
 	if len(days) == 0 {
 		return "📅 Nenhum caixa encontrado no período."
 	}
-	var entries, exits, final int64
+	var entries, exits int64
 	lines := make([]string, 0, len(days))
 	for _, d := range days {
 		entries += d.EntryTotal()
 		exits += d.ExitTotal()
-		final += d.NetCents()
-		lines = append(lines, fmt.Sprintf("• %s — entradas %s | saídas %s | final %s", d.Date, cash.Money(d.EntryTotal()), cash.Money(d.ExitTotal()), cash.Money(d.FinalCents())))
+		lines = append(lines, fmt.Sprintf("• %s — entradas %s | saídas %s | final em dinheiro %s", d.Date, cash.Money(d.EntryTotal()), cash.Money(d.ExitTotal()), cash.Money(d.FinalCents())))
 	}
-	return "📊 HISTÓRICO FINANCEIRO\n\n" + strings.Join(lines, "\n") + fmt.Sprintf("\n\nTotal entradas: %s\nTotal saídas: %s\nSaldo consolidado com abertura: %s", cash.Money(entries), cash.Money(exits), cash.Money(days[0].OpeningCents+final))
+	return "📊 HISTÓRICO FINANCEIRO\n\n" + strings.Join(lines, "\n") + fmt.Sprintf("\n\nTotal entradas: %s\nTotal saídas: %s\nFechamento em dinheiro: %s", cash.Money(entries), cash.Money(exits), cash.Money(days[len(days)-1].FinalCents()))
 }
 
 func cashMovementLine(m cash.Movement) string {

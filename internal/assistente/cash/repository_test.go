@@ -37,7 +37,7 @@ func TestCashTotalsAndPDF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if day.EntryTotal() != 220000 || day.ExitTotal() != 5000 || day.FinalCents() != 234185 {
+	if day.EntryTotal() != 220000 || day.ExitTotal() != 5000 || day.FinalCents() != 224185 {
 		t.Fatalf("day=%#v final=%d", day, day.FinalCents())
 	}
 	if day.MethodTotal("DINHEIRO") != 210000 || day.MethodTotal("PIX") != 10000 || day.MethodTotal("CARTAO") != 0 {

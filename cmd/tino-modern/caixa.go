@@ -56,7 +56,7 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 	if len(days) == 0 {
 		return nil, nil, "", fmt.Errorf("relatório do caixa %d veio sem movimentações com data", cashID)
 	}
-	var net int64
+	var received, withdrawn int64
 	var names []string
 	savedDays := 0
 	var pdfs [][]byte
@@ -71,31 +71,42 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 		} else if saved {
 			savedDays++
 		}
-		net += day.NetCents()
+		received += day.MethodTotal("DINHEIRO")
+		withdrawn += day.CashExitTotal()
 		t, _ := time.Parse("2006-01-02", date)
 		names = append(names, t.Format("02-01-2006")+".pdf")
 		pdfs = append(pdfs, pdf)
 	}
 	caption := fmt.Sprintf("💰 Caixa %s (aberto em %s): %d folha(s), uma por dia. Salvo no analítico: %d dia(s).", report.Code, report.Opened, len(pdfs), savedDays)
 	pending := cash.Day{Exits: undated}
-	caption += fmt.Sprintf("\nAbertura do caixa Bitz: %s. Movimento líquido dos dias: %s.", cash.Money(opening), cash.Money(net))
+	caption += fmt.Sprintf("\n*Dinheiro em espécie*\nAbertura: %s\nEntradas: %s\nSaídas datadas: %s\nFechamento das folhas: %s", cash.Money(opening), cash.Money(received), cash.Money(withdrawn), cash.Money(days[len(days)-1].FinalCents()))
 	if len(undated) > 0 {
-		caption += fmt.Sprintf("\n%d despesa(s) sem data no Bitz (%s), descontadas só no consolidado, fora do painel diário.", len(undated), cash.Money(pending.ExitTotal()))
+		caption += fmt.Sprintf("\n%d despesa(s) sem data (%s no total). Somente %s em dinheiro descontados no consolidado.\n*Dinheiro após despesas sem data: %s*", len(undated), cash.Money(pending.ExitTotal()), cash.Money(pending.CashExitTotal()), cash.Money(days[len(days)-1].FinalCents()-pending.CashExitTotal()))
 	}
-	caption += "\nSaldo consolidado do Bitz: " + cash.Money(opening+net-pending.ExitTotal())
 	return names, pdfs, caption, nil
 }
 
-// The Bitz opening belongs to the whole report, never to a payment method.
+// Carry only physical cash from the Bitz opening to subsequent days.
 func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, []cash.Movement, error) {
 	opening := int64(0)
+	var generic, physical string
 	for _, row := range report.Rows {
-		if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(row[0]), ":"), "saldo inicial") {
-			var ok bool
-			opening, ok = parseBRL(row[1])
-			if !ok {
-				return nil, 0, nil, fmt.Errorf("saldo inicial ilegível no Bitz. Confira o relatório antes de importar")
-			}
+		label := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(row[0]), ":")))
+		switch label {
+		case "saldo inicial", "saldo de abertura":
+			generic = row[1]
+		case "saldo inicial em dinheiro", "saldo de abertura em dinheiro", "saldo inicial (dinheiro)", "saldo inicial - dinheiro", "saldo inicial (em dinheiro)":
+			physical = row[1]
+		}
+	}
+	if physical != "" {
+		generic = physical
+	}
+	if generic != "" {
+		var ok bool
+		opening, ok = parseBRL(generic)
+		if !ok {
+			return nil, 0, nil, fmt.Errorf("saldo inicial ilegível no Bitz. Confira o relatório antes de importar")
 		}
 	}
 	days := map[string]*cash.Day{}
@@ -114,12 +125,24 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 		}
 		desc := moveDescription(move)
 		expense := move.Section == "Despesas"
+		method := moveMethod(move.Cells)
+		if expense {
+			method = "DINHEIRO"
+			for _, cell := range move.Cells[:len(move.Cells)-1] {
+				switch strings.ToUpper(strings.TrimSpace(cell)) {
+				case "PIX", "TRANSFERÊNCIA", "TRANSFERENCIA", "DEPÓSITO", "DEPOSITO":
+					method = "PIX"
+				case "CARTAO", "CARTÃO", "CRÉDITO", "DÉBITO", "CARTÃO DE CRÉDITO", "CARTÃO DE DÉBITO":
+					method = "CARTAO"
+				}
+			}
+		}
 		if expense && value < 0 {
 			value = -value
 		}
 		m := moveDateRE.FindStringSubmatch(strings.TrimSpace(move.Cells[0]))
 		if m == nil && expense && value != 0 {
-			undated = append(undated, cash.Movement{Kind: "saida", Method: "DINHEIRO", Description: desc + " (sem data no Bitz)", Cents: value})
+			undated = append(undated, cash.Movement{Kind: "saida", Method: method, Description: desc + " (sem data no Bitz)", Cents: value})
 			continue
 		}
 
@@ -139,10 +162,6 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 		// A zero row still identifies a business date, but is not a transaction.
 		if value == 0 {
 			continue
-		}
-		method := "DINHEIRO"
-		if !expense {
-			method = moveMethod(move.Cells)
 		}
 		if value < 0 {
 			expense = true

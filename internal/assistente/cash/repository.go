@@ -430,11 +430,24 @@ func (d Day) ExitTotal() int64 {
 	}
 	return n
 }
-func (d Day) NetCents() int64   { return d.EntryTotal() - d.ExitTotal() }
-func (d Day) FinalCents() int64 { return d.OpeningCents + d.NetCents() }
+func (d Day) NetCents() int64 { return d.EntryTotal() - d.ExitTotal() }
+
+// Manual withdrawals historically have an empty method and come from the drawer.
+func (d Day) CashExitTotal() int64 {
+	var total int64
+	for _, m := range d.Exits {
+		if m.Method == "" || m.Method == "DINHEIRO" {
+			total += m.Cents
+		}
+	}
+	return total
+}
+func (d Day) FinalCents() int64 {
+	return d.OpeningCents + d.MethodTotal("DINHEIRO") - d.CashExitTotal()
+}
 func (d Day) FinalMethodTotal(method string) int64 {
-	if method == "DINHEIRO" && !d.Bitz {
-		return d.OpeningCents + d.MethodTotal(method) - d.ExitTotal()
+	if method == "DINHEIRO" {
+		return d.FinalCents()
 	}
 	return d.MethodTotal(method)
 }

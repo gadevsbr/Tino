@@ -3,6 +3,7 @@ package cash
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/go-pdf/fpdf"
@@ -44,30 +45,28 @@ func writeRangeSummary(p *fpdf.Fpdf, days []Day) {
 	p.SetFont("Arial", "B", 14)
 	p.CellFormat(186, 12, tr("RESUMO DO CAIXA - "+formatDate(days[0].Date)+" a "+formatDate(days[len(days)-1].Date)), "", 1, "L", false, 0, "")
 	p.SetFont("Arial", "B", 8)
-	for _, heading := range []string{"DATA", "ENTRADAS", "SAÍDAS", "LÍQUIDO DO DIA"} {
+	for _, heading := range []string{"DATA", "DINHEIRO RECEBIDO", "SAÍDAS EM DINHEIRO", "FINAL EM DINHEIRO"} {
 		p.CellFormat(46.5, 8, tr(heading), "1", 0, "C", false, 0, "")
 	}
 	p.Ln(-1)
-	var entries, exits, final, cashTotal, cardTotal, pixTotal int64
+	var exits, cashTotal, cardTotal, pixTotal int64
 	p.SetFont("Arial", "", 8)
 	for _, day := range days {
-		entries += day.EntryTotal()
-		exits += day.ExitTotal()
-		final += day.NetCents()
+		exits += day.CashExitTotal()
 		cashTotal += day.MethodTotal("DINHEIRO")
 		cardTotal += day.MethodTotal("CARTAO")
 		pixTotal += day.MethodTotal("PIX")
-		for _, value := range []string{formatDate(day.Date), Money(day.EntryTotal()), Money(day.ExitTotal()), Money(day.NetCents())} {
+		for _, value := range []string{formatDate(day.Date), Money(day.MethodTotal("DINHEIRO")), Money(day.CashExitTotal()), Money(day.FinalCents())} {
 			p.CellFormat(46.5, 7, tr(value), "1", 0, "C", false, 0, "")
 		}
 		p.Ln(-1)
 	}
 	p.SetFont("Arial", "B", 8)
-	for _, value := range []string{"TOTAL", Money(entries), Money(exits), Money(final)} {
+	for _, value := range []string{"PERÍODO", Money(cashTotal), Money(exits), Money(days[len(days)-1].FinalCents())} {
 		p.CellFormat(46.5, 8, tr(value), "1", 0, "C", false, 0, "")
 	}
 	p.Ln(12)
-	p.CellFormat(186, 7, tr("Abertura do período: "+Money(days[0].OpeningCents)+" | Saldo consolidado: "+Money(days[0].OpeningCents+final)), "", 1, "L", false, 0, "")
+	p.CellFormat(186, 7, tr("Abertura em dinheiro: "+Money(days[0].OpeningCents)+" | Fechamento em dinheiro: "+Money(days[len(days)-1].FinalCents())), "", 1, "L", false, 0, "")
 	p.CellFormat(186, 7, tr(fmt.Sprintf("Entradas por método: Dinheiro %s | Cartão %s | PIX %s", Money(cashTotal), Money(cardTotal), Money(pixTotal))), "", 1, "L", false, 0, "")
 }
 
@@ -83,7 +82,7 @@ func writeDay(p *fpdf.Fpdf, day Day, location *time.Location) {
 	p.CellFormat(186, 6, tr(title), "", 1, "L", false, 0, "")
 	p.SetTextColor(30, 80, 150)
 	p.SetFont("Arial", "", 9)
-	p.CellFormat(186, 5, tr("SALDO DE ABERTURA: "+Money(day.OpeningCents)), "", 1, "L", false, 0, "")
+	p.CellFormat(186, 5, tr("CAIXA INICIAL: "+Money(day.OpeningCents)+" (EM DINHEIRO)"), "", 1, "L", false, 0, "")
 	p.Ln(2)
 	p.SetTextColor(30, 130, 40)
 	p.SetFont("Arial", "B", 9)
@@ -144,17 +143,19 @@ func writeDay(p *fpdf.Fpdf, day Day, location *time.Location) {
 	for i := 0; i < exitRows; i++ {
 		text := ""
 		if i < len(day.Exits) {
-			text = movementText(day.Exits[i])
+			m := day.Exits[i]
+			if (m.Method == "PIX" || m.Method == "CARTAO") && !strings.HasPrefix(m.Description, "Estorno ") {
+				m.Description = "[" + m.Method + "] " + m.Description
+			}
+			text = movementText(m)
 		}
 		p.CellFormat(186, 7, tr(text), "1", 1, "L", false, 0, "")
 	}
 	p.SetTextColor(220, 0, 0)
 	p.SetFont("Arial", "B", 9)
-	p.CellFormat(186, 7, tr("CAIXA FINAL: "+Money(day.FinalCents())), "", 1, "L", false, 0, "")
-	if day.OpeningCents != 0 && !day.Bitz {
-		p.SetFont("Arial", "", 8)
-		p.CellFormat(186, 5, tr("Dinheiro em caixa após saídas, com abertura: "+Money(day.FinalMethodTotal("DINHEIRO"))), "", 1, "L", false, 0, "")
-	}
+	p.CellFormat(186, 7, tr("CAIXA FINAL: "+Money(day.FinalCents())+" (EM DINHEIRO)"), "", 1, "L", false, 0, "")
+	p.SetFont("Arial", "", 8)
+	p.CellFormat(186, 5, tr("Em espécie: abertura "+Money(day.OpeningCents)+" + recebimentos "+Money(day.MethodTotal("DINHEIRO"))+" - retiradas "+Money(day.CashExitTotal())), "", 1, "L", false, 0, "")
 	p.SetTextColor(0, 0, 0)
 	p.SetFont("Arial", "B", 7)
 	p.CellFormat(186, 6, tr(fmt.Sprintf("RECEBIDO NO DIA   |   DINHEIRO: %s   |   CARTÃO: %s   |   PIX: %s", Money(day.MethodTotal("DINHEIRO")), Money(day.MethodTotal("CARTAO")), Money(day.MethodTotal("PIX")))), "1", 1, "C", false, 0, "")

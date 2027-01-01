@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.5
+    VERSION: 0.32.6
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Correção do erro 275 no /caixa. O Tino ignora lançamentos de valor zero e registra recebimentos negativos como estornos nas saídas, preservando a forma de pagamento e o saldo anterior. Se um valor estiver ilegível, a importação avisa antes de gravar os dias. Execute /caixa novamente após atualizar.
+          A abertura e o fechamento do /caixa e do painel financeiro agora consideram apenas dinheiro em espécie. PIX e cartão continuam discriminados nos recebimentos. O próximo dia começa com o fechamento em dinheiro do dia anterior. Execute /caixa novamente para recalcular os dias abertos do relatório do Bitz.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@

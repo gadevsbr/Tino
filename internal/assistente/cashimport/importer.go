@@ -147,7 +147,7 @@ func ImportReady(ctx context.Context, db *sql.DB, dataDir string, paths []string
 			for _, m := range items {
 				index++
 				method := strings.TrimSpace(m.Method)
-				if kind == "EXIT" {
+				if kind == "EXIT" && method == "" {
 					method = "DINHEIRO"
 				}
 				_, err = tx.ExecContext(ctx, `INSERT INTO cash_movements(business_date,kind,method,amount_cents,description,actor,message_id,created_at) VALUES(?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))`, p.Date, kind, method, m.Cents, m.Description, "importador-pdf", fmt.Sprintf("pdf:%s:%d", p.SHA256, index))
