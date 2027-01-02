@@ -1,8 +1,8 @@
 # Estado
 
-## Etapa 128 - Despesas sempre em dinheiro v0.32.10
+## Etapa 129 - Despesas sempre em dinheiro v0.32.13
 
-- Despesa do Bitz é retirada em dinheiro, sem exceção por método. Despesas sem data entram na última folha e debitam o caixa final; analítico não esconde mais essas saídas.
+- Despesa do Bitz é retirada em dinheiro, sem exceção por método, debitando o caixa final da folha (sem data já caíam na última folha).
 
 ## Etapa 127 - Config comercial mesclada e salva nas duas contas v0.31.2
 
