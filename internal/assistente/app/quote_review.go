@@ -39,6 +39,9 @@ func summary(p publicQuotePayload, note string) string {
 	nights := int(out.Sub(in).Hours() / 24)
 	var b strings.Builder
 	fmt.Fprintf(&b, "*Confira sua hospedagem*\n*Chegada:* %s\n*Saída:* %s\nDiárias: %d • Quartos: %d\n", p.CheckIn, p.CheckOut, nights, p.Rooms)
+	if p.Preference != "" {
+		fmt.Fprintf(&b, "Preferência: %s\n", p.Preference)
+	}
 	if p.Rooms > 6 {
 		fmt.Fprintf(&b, "Grupo: %s\n", roomConfiguration(publicRoom{p.TotalAdults, p.GroupAges}))
 	} else {
@@ -146,6 +149,58 @@ func (a *App) editReview(ctx context.Context, s conversation.Session, p publicQu
 	}
 	if len(dates) > 2 {
 		return show("Envie apenas as datas de entrada e saída.")
+	}
+	if p.Rooms <= 6 && len(p.RoomData) == p.Rooms {
+		w := words(raw)
+		if p.Rooms < 6 && w == fmt.Sprintf("quarto %d", p.Rooms+1) {
+			p.Rooms++
+			p.Edit, p.EditRoom, p.EditChildren = "", 0, 0
+			return a.nextRoom(ctx, s, p)
+		}
+		if m := numberedRoom.FindStringSubmatchIndex(w); m != nil && len(numberedRoom.FindAllString(w, -1)) == 1 {
+			idx, _ := strconv.Atoi(w[m[2]:m[3]])
+			part := w[m[1]:]
+			if idx > 0 && idx <= min(p.Rooms+1, 6) {
+				if room, ok := describedRoom(part); ok && room.Children != nil && len(room.Ages) == *room.Children {
+					updated := publicRoom{Adults: room.Adults, Ages: room.Ages}
+					if idx == p.Rooms+1 {
+						p.RoomData = append(p.RoomData, updated)
+						p.Rooms++
+					} else {
+						p.RoomData[idx-1] = updated
+					}
+					p.Edit, p.EditRoom, p.EditChildren = "", 0, 0
+					return show(fmt.Sprintf("Quarto %d anotado. Posso consultar os valores e a disponibilidade? Responda *sim* ou *corrigir*.", idx))
+				}
+				if idx == p.Rooms+1 {
+					p.Rooms++
+					p.Edit = ""
+					p.EditRoom = 0
+					if room, ok := describedRoom(part); ok {
+						p.DraftRooms = make([]commercial.StayRoom, idx)
+						p.DraftRooms[idx-1] = room
+					}
+					return a.nextRoom(ctx, s, p)
+				}
+			}
+		}
+		if p.Rooms > 1 && p.EditRoom == 0 && strings.Contains(w, "tentar novamente") && kidsRE.MatchString(w) {
+			n, ages := childInput(w, false)
+			match := -1
+			for i, r := range p.RoomData {
+				if len(r.Ages) > n && n == len(ages) && n > 0 && subsetAges(ages, r.Ages) {
+					if match != -1 {
+						match = -1
+						break
+					}
+					match = i
+				}
+			}
+			if match >= 0 {
+				p.RoomData[match].Ages = ages
+				return done()
+			}
+		}
 	}
 	if len(reviewRoom.FindAllString(text, -1)) > 1 {
 		return show("Vamos ajustar um quarto por vez. Qual é o primeiro?")

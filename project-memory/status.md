@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 130 - Orçamentos por quarto v0.32.14
+
+- Distribuição de famílias, consulta por ocupação para grupos e preferências após a cotação. Regressões em internal/assistente/app/replay_test.go com motor simulado.
+
 ## Etapa 129 - Despesas sempre em dinheiro v0.32.13
 
 - Despesa do Bitz é retirada em dinheiro, sem exceção por método, debitando o caixa final da folha (sem data já caíam na última folha).

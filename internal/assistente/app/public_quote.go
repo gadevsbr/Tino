@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/gadevsbr/tino/internal/assistente/hotelpolicy"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,9 @@ type publicRoom struct {
 	Ages   []int `json:"ages"`
 }
 type publicQuotePayload struct {
+	Preference string
+	Split      *splitRequest
+
 	Days                                            *pendingDays `json:"days,omitempty"`
 	PendingGuests                                   string
 	PairAges                                        []int                 `json:"pair_ages,omitempty"`
@@ -75,6 +79,7 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 	if err = json.Unmarshal([]byte(session.Payload), &p); err != nil {
 		return commercial.QuoteReply{}, err
 	}
+	text = commercial.SeparateDateLabels(text)
 	previousType, previousPayload := session.Type, session.Payload
 	save := func(prompt string) (commercial.QuoteReply, error) {
 		data, e := json.Marshal(p)
@@ -86,6 +91,24 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 			return commercial.QuoteReply{}, e
 		}
 		return commercial.QuoteReply{Progress: session.Type != previousType || session.Payload != previousPayload, Exact: true, DatePrompt: session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS", Text: prompt, Active: true}, nil
+	}
+	w0 := words(text)
+	if deluxeRequest.MatchString(w0) && !strings.Contains(w0, "nao") {
+		p.Preference = "Deluxe"
+	}
+	if session.Type == splitStep && p.Split != nil {
+		return a.splitTurn(ctx, session, p, text, fetch)
+	}
+	if deluxeOnly.MatchString(w0) {
+		if session.Type == reviewStep {
+			return a.review(ctx, session, p, "")
+		}
+		if p.CheckOut == "" {
+			return save("Anotei a preferência por *Deluxe*. Quais são as datas de entrada e saída?")
+		}
+		if session.Type == "PUBLIC_QUOTE_ROOMS" {
+			return save("Anotei a preferência por *Deluxe*. Quantos adultos e quartos?")
+		}
 	}
 	if session.Type == pairStep || session.Type == pairAdultsStep {
 		return a.assignPair(ctx, session, p, text)
@@ -110,6 +133,21 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		text, question = p.resolveDays(commercial.RelativeStayDates(text, time.Now()), session.Type == reviewStep)
 		if question != "" {
 			return save(question)
+		}
+	}
+	if session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS" || session.Type == "PUBLIC_QUOTE_ROOM_ADULTS" && len(p.RoomData) == 0 {
+		ds, rest := commercial.StayInput(text)
+		if rs, multi := listedRooms(rest); multi {
+			if len(rs) == 0 {
+				return save("Pode separar os quartos em linhas, com os adultos, as crianças e as idades em cada um?")
+			}
+			p.DraftRooms = rs
+			p.PendingGuests = ""
+			p.Rooms = len(rs)
+			if p.CheckOut != "" {
+				return a.nextRoom(ctx, session, p)
+			}
+			text = strings.Join(ds, " ")
 		}
 	}
 	if session.Type == reviewStep {
@@ -250,6 +288,13 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 				p.PendingGuests = peopleRE.FindString(w)
 			}
 			return save("Quantos são *adultos*? Se houver *crianças*, inclua as idades.")
+		}
+		if (session.Type == "PUBLIC_QUOTE_ROOMS" || session.Type == "PUBLIC_QUOTE_ROOM_ADULTS" && p.Rooms == 1) && rooms <= 1 && rooms != 0 && adults > 0 && len(p.RoomData) == 0 {
+			n, ages := childInput(w, false)
+			if adults+max(n, 0) > 5 {
+				p.Split = &splitRequest{Adults: adults, Children: n, Ages: ages}
+				return a.splitTurn(ctx, session, p, "", fetch)
+			}
 		}
 		if session.Type == "PUBLIC_QUOTE_ROOMS" {
 			if rooms == 0 || rooms > 50 {
@@ -544,6 +589,14 @@ func (a *App) finishPublicRooms(ctx context.Context, session conversation.Sessio
 		}
 		if !omnibees.ValidOffer(search, result) {
 			return a.quoteHandoff(ctx, session)
+		}
+		if p.Preference != "" {
+			sort.SliceStable(result.Categories, func(i, j int) bool {
+				return strings.Contains(result.Categories[i].Name, p.Preference) && !strings.Contains(result.Categories[j].Name, p.Preference)
+			})
+			if !strings.Contains(result.Categories[0].Name, p.Preference) {
+				configuration += "\nA consulta não retornou a preferência " + p.Preference + ". Veja as opções para esta ocupação."
+			}
 		}
 		plan.Rooms = append(plan.Rooms, commercial.QuoteRoom{Adults: room.Adults, Ages: append([]int(nil), room.Ages...), Categories: append([]omnibees.Category(nil), result.Categories...)})
 		messages = append(messages, fmt.Sprintf("*Quarto %d — %s*\n%s", i+1, configuration, omnibees.FormatCategories(search, result.Categories)))

@@ -680,6 +680,20 @@ func (s *Service) Handle(ctx context.Context, in Input) (result Reply, failure e
 		}
 	}
 	if !salutation && !human && !st.Paused && !in.Audio && !st.AwaitingProof && !WantsCorrection(text) && !strings.HasPrefix(text, "orçamento") && (!idle || st.LastPrompt == "") {
+		if st.Plan != nil && !idle && in.Now.Sub(st.QuotedAt) < 24*time.Hour && len(st.SelectedRooms) < len(st.Plan.Rooms) {
+			if reply, reason := roomPreference(guestMessage, st.Plan.Rooms[len(st.SelectedRooms)]); reply != "" {
+				if reason != "" {
+					r, err := s.escalate(ctx, in, st, reason+"\n"+handoffSummary(st))
+					r.Text = reply
+					return r, err
+				}
+				if st.PreviousPrompt == reply {
+					return s.escalate(ctx, in, st, "Preferência de acomodação não resolvida.\n"+handoffSummary(st))
+				}
+				st.PreviousPrompt = reply
+				return Reply{Handled: true, Text: reply}, s.save(ctx, in, st)
+			}
+		}
 		if answer := s.learned(ctx, in.Account, guestMessage, s.trackedAssistant(in.Account, in.Contact)); answer != "" {
 			if st.QuoteActive && st.LastPrompt != "" {
 				answer += "\n\n" + st.LastPrompt

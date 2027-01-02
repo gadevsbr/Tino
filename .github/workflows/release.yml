@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.13
+    VERSION: 0.32.14
 
 jobs:
   release:
@@ -87,9 +87,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          Despesas sempre saem como retirada em dinheiro e debitam o caixa final da última folha.
+          O orçamento separa as famílias por quarto e mantém as idades e a preferência por Deluxe durante as correções. Datas coladas às palavras entrada e saída também são reconhecidas.
 
-          A regra vale por suíte, independentemente da ordem das idades. A consulta mantém as idades e a ocupação completas e preserva os preços retornados pela OmniBees.
+          Para grupos acima da capacidade de um quarto, o Tino esclarece divergências na quantidade de adultos e pede autorização para consultar uma divisão. A disponibilidade conjunta precisa de confirmação.
+
+          Pedidos de suíte mais simples ou sem varanda recebem uma resposta baseada nas opções consultadas. A equipe verifica andar e acessibilidade.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@

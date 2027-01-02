@@ -51,3 +51,26 @@ func WantsCorrection(raw string) bool {
 	}
 	return false
 }
+
+// Room names don't establish floor or accessibility. Only suggest an option
+// from the current offer, and require an explicit choice before proceeding.
+func roomPreference(raw string, room QuoteRoom) (string, string) {
+	text := utils.Normalize(raw)
+	if strings.Contains(text, "terreo") || strings.Contains(text, "parte de baixo") || strings.Contains(text, "andar de baixo") || strings.Contains(text, "sem escada") || strings.Contains(text, "acessivel") {
+		return "A consulta não confirma se há suíte no térreo ou sem escadas. Vou chamar a equipe de reservas para verificar essa preferência para você.", "Verificar andar e acesso à suíte com o hóspede."
+	}
+	noBalcony := strings.Contains(text, "sem varanda") || strings.Contains(text, "sem sacada")
+	simple := strings.Contains(text, "mais simples") || strings.Contains(text, "suite interna") || strings.Contains(text, "quarto interno")
+	if !simple && !noBalcony || text == "suite interna" {
+		return "", ""
+	}
+	for i, c := range room.Categories {
+		if c.Key == "interna" {
+			if noBalcony {
+				return fmt.Sprintf("A *%s* aparece por %s no período. A consulta não confirma se é sem varanda. Vou chamar a equipe para conferir.", c.Name, formatBRL(c.TotalCents)), "Verificar suíte sem varanda."
+			}
+			return fmt.Sprintf("A opção mais simples nesta consulta é a *%s*, por %s no período. Se quiser essa categoria, responda *%d*.", c.Name, formatBRL(c.TotalCents), i+1), ""
+		}
+	}
+	return "Para esse período e essa ocupação, a consulta só retornou as opções que enviei. Não apareceu uma categoria identificada como sem varanda. Quer consultar outras datas ou falar com um *atendente*?", ""
+}

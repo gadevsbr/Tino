@@ -169,6 +169,11 @@ func (a *App) intake(ctx context.Context, p *publicQuotePayload, text string) st
 	if negativeNumber.MatchString(rest) || len(dates) > 2 || len(w) > 3000 {
 		return text
 	}
+	if ad := quantity(adultsRE, w); ad > 0 && len(adultsRE.FindAllString(w, -1)) == 1 && quantity(roomsRE, w) <= 1 && !coupleRE.MatchString(w) && !perRoom.MatchString(w) {
+		if n, _ := childInput(w, false); ad+max(0, n) > 5 {
+			return text
+		}
+	}
 	complex := partners.MatchString(w) || perRoom.MatchString(w) || peopleRE.MatchString(w) && kidsRE.MatchString(w) || len(adultsRE.FindAllString(w, -1)) > 1
 	bundled := len(dates) > 0 && guestHint.MatchString(w)
 	if !complex && !bundled && (!guestHint.MatchString(w) || len(strings.Fields(w)) < 5) && !strings.Contains(w, "dia ") {
