@@ -1,5 +1,9 @@
 # Estado
 
+## Etapa 128 - Despesas sempre em dinheiro v0.32.10
+
+- Despesa do Bitz é retirada em dinheiro, sem exceção por método. Despesas sem data entram na última folha e debitam o caixa final; analítico não esconde mais essas saídas.
+
 ## Etapa 127 - Config comercial mesclada e salva nas duas contas v0.31.2
 
 - Linha vazia na Comercial bloqueava o fallback. Configuration mescla campos vazios da outra conta; SaveCommercialConfig grava em todas as contas conectadas.

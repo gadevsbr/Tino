@@ -22,7 +22,6 @@ var moveDateRE = regexp.MustCompile(`^(\d{2})/(\d{2})/(\d{2,4})`)
 // cashSheet handles /caixa: first time asks for the open cash link, then
 // pulls the analytical report and renders one detailed sheet per day.
 func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, string, error) {
-	requested := time.Now()
 	runtime := a.hotel
 	if runtime == nil {
 		return nil, nil, "", fmt.Errorf("motor do hotel ainda não iniciou")
@@ -50,38 +49,60 @@ func (a *App) cashSheet(ctx context.Context, link string) ([]string, [][]byte, s
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("não consegui puxar o caixa %d: %v. Se o caixa trocou, manda /caixa com o link novo", cashID, err)
 	}
-	days, opening, undated, err := splitCashReport(report, requested.In(runtime.zone))
+	days, opening, undated, err := splitCashReport(report, time.Now())
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if len(days) == 0 {
+	if len(days) == 0 && len(undated) == 0 {
 		return nil, nil, "", fmt.Errorf("relatório do caixa %d veio sem movimentações com data", cashID)
 	}
-	if warning := expenseWarning(report); warning != "" {
-		return nil, nil, "", fmt.Errorf("%s Confira o Bitz antes de fechar. Nenhum dia foi alterado", warning)
-	}
-	days, err = runtime.cash.ImportClosing(ctx, cashID, days, opening, undated)
-	if err != nil {
-		return nil, nil, "", fmt.Errorf("erro ao salvar caixa: %w", err)
-	}
-	return cashSheets(days, runtime.zone, report.Code)
-}
-
-func cashSheets(days []cash.Day, zone *time.Location, code string) ([]string, [][]byte, string, error) {
+	closing := opening
+	var received, withdrawn int64
+	var expenses []cash.Expense
 	var names []string
+	savedDays := 0
 	var pdfs [][]byte
 	for _, day := range days {
-		pdf, err := cash.PDF(day, zone)
+		date := day.Date
+		pdf, err := cash.PDF(day, time.Local)
 		if err != nil {
 			return nil, nil, "", err
 		}
-		date, _ := time.Parse("2006-01-02", day.Date)
-		names = append(names, date.Format("02-01-2006")+".pdf")
+		if saved, err := runtime.cash.ReplaceImportedDay(ctx, day, cash.BitzActor); err != nil {
+			return nil, nil, "", fmt.Errorf("erro ao salvar caixa de %s: %w", date, err)
+		} else if saved {
+			savedDays++
+		}
+		closing = day.FinalCents()
+		for _, m := range day.Exits {
+			expenses = append(expenses, cash.NewExpense(day.Date, cashID, m))
+		}
+		received += day.MethodTotal("DINHEIRO")
+		withdrawn += day.CashExitTotal()
+		t, _ := time.Parse("2006-01-02", date)
+		names = append(names, t.Format("02-01-2006")+".pdf")
 		pdfs = append(pdfs, pdf)
 	}
-	last := days[len(days)-1]
-	date, _ := time.Parse("2006-01-02", last.Date)
-	caption := fmt.Sprintf("💰 Caixa %s • Fechamento de *%s*\nDespesas e estornos na seção *Saídas* de cada folha.\nTotal de saídas do dia: %s\n\n*Dinheiro em espécie*\nAbertura: %s\nEntradas: %s\nSaídas: %s\n*Fechamento: %s*", code, date.Format("02/01/2006"), cash.Money(last.ExitTotal()), cash.Money(last.OpeningCents), cash.Money(last.MethodTotal("DINHEIRO")), cash.Money(last.CashExitTotal()), cash.Money(last.FinalCents()))
+	caption := fmt.Sprintf("💰 Caixa %s (aberto em %s): %d folha(s), uma por dia. Salvo no analítico: %d dia(s).", report.Code, report.Opened, len(days), savedDays)
+	caption += fmt.Sprintf("\n*Dinheiro em espécie*\nAbertura: %s\nEntradas: %s\nRetiradas (despesas): %s\n*Caixa final: %s*", cash.Money(opening), cash.Money(received), cash.Money(withdrawn), cash.Money(closing))
+	if len(undated) > 0 {
+		pending := cash.Day{Exits: undated}
+		caption += fmt.Sprintf("\n%d despesa(s) sem data (%s) já debitadas na última folha.", len(undated), cash.Money(pending.ExitTotal()))
+	}
+	if len(expenses) > 0 {
+		detail, err := cash.ExpensesPDF(cashID, expenses, closing)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		names = append(names, fmt.Sprintf("Despesas-caixa-%d.pdf", cashID))
+		pdfs = append(pdfs, detail)
+		caption += fmt.Sprintf("\n📎 Despesas e estornos: %d lançamento(s) no PDF detalhado.", len(expenses))
+	}
+	if warning := expenseWarning(report); warning != "" {
+		caption += "\n⚠️ " + warning + " Confira o Bitz. A lista de despesas sem data do painel foi preservada."
+	} else if err := runtime.cash.ReplaceUndated(ctx, cashID, undated); err != nil {
+		return nil, nil, "", fmt.Errorf("salvar despesas sem data: %w", err)
+	}
 	return names, pdfs, caption, nil
 }
 
@@ -111,7 +132,7 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 	days := map[string]*cash.Day{}
 	var undated []cash.Movement
 	for index, move := range report.Moves {
-		if len(move.Cells) < 3 && !(move.Section == "Despesas" && len(move.Cells) == 2) {
+		if len(move.Cells) < 3 {
 			continue
 		}
 		value, ok := parseBRL(move.Cells[len(move.Cells)-1])
@@ -126,15 +147,8 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 		expense := move.Section == "Despesas"
 		method := moveMethod(move.Cells)
 		if expense {
+			// Despesas sempre saem como dinheiro do caixa (retirada).
 			method = "DINHEIRO"
-			for _, cell := range move.Cells[:len(move.Cells)-1] {
-				switch strings.ToUpper(strings.TrimSpace(cell)) {
-				case "PIX", "TRANSFERÊNCIA", "TRANSFERENCIA", "DEPÓSITO", "DEPOSITO":
-					method = "PIX"
-				case "CARTAO", "CARTÃO", "CRÉDITO", "DÉBITO", "CARTÃO DE CRÉDITO", "CARTÃO DE DÉBITO":
-					method = "CARTAO"
-				}
-			}
 		}
 		if expense && value < 0 {
 			value = -value
@@ -173,25 +187,6 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 		}
 		day.Entries = append(day.Entries, cash.Movement{Kind: "entrada", Method: method, Description: desc, Cents: value})
 	}
-	closingDate := now.Format("2006-01-02")
-	if report.Closed != "" {
-		closingDate = ""
-		if m := moveDateRE.FindStringSubmatch(strings.TrimSpace(report.Closed)); m != nil {
-			year := m[3]
-			if len(year) == 2 {
-				year = "20" + year
-			}
-			closingDate = year + "-" + m[2] + "-" + m[1]
-		}
-	}
-	if closingDate != "" && (len(days) > 0 || len(undated) > 0 || generic != "") && days[closingDate] == nil {
-		days[closingDate] = &cash.Day{Date: closingDate}
-	}
-	for date := range days {
-		if _, err := time.Parse("2006-01-02", date); err != nil || (closingDate != "" && date > closingDate) {
-			return nil, 0, nil, fmt.Errorf("data de movimento inválida para o fechamento: %s", date)
-		}
-	}
 	dates := make([]string, 0, len(days))
 	for date := range days {
 		dates = append(dates, date)
@@ -208,6 +203,17 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 		day.OpeningCents = balance
 		balance = day.FinalCents()
 		ordered = append(ordered, *day)
+	}
+	// An open register can have no transactions today.
+	if today := now.Format("2006-01-02"); report.Closed == "" && dates[len(dates)-1] < today {
+		ordered = append(ordered, cash.Day{Date: today, Bitz: true, OpeningCents: balance})
+	}
+	// Despesas sem data são retirada em dinheiro: entram na última folha
+	// para o caixa final já sair debitado.
+	for _, m := range undated {
+		m.Method = "DINHEIRO"
+		m.Description += " (sem data no Bitz)"
+		ordered[len(ordered)-1].Exits = append(ordered[len(ordered)-1].Exits, m)
 	}
 	return ordered, opening, undated, nil
 }
@@ -238,13 +244,9 @@ func moveDescription(move bitz.CashMove) string {
 	if section == "" {
 		section = "Recebimento"
 	}
-	if section == "Despesas" && len(cells) >= 2 {
+	if section == "Despesas" && len(cells) >= 3 {
 		var parts []string
-		start := 0
-		if moveDateRE.MatchString(strings.TrimSpace(cells[0])) {
-			start = 1
-		}
-		for _, v := range cells[start : len(cells)-1] {
+		for _, v := range cells[1 : len(cells)-1] {
 			switch strings.ToUpper(strings.TrimSpace(v)) {
 			case "", "PIX", "DINHEIRO", "CARTAO", "CARTÃO", "DÉBITO", "CRÉDITO":
 				continue
@@ -290,7 +292,7 @@ func parseBRL(value string) (int64, bool) {
 func expenseWarning(report bitz.CashReport) string {
 	var actual int64
 	for _, m := range report.Moves {
-		if m.Section != "Despesas" || len(m.Cells) < 2 {
+		if m.Section != "Despesas" || len(m.Cells) < 3 {
 			continue
 		}
 		v, _ := parseBRL(m.Cells[len(m.Cells)-1])

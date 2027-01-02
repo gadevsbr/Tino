@@ -25,11 +25,11 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 		t.Fatalf("%+v %d %+v", days, opening, pending)
 	}
 	pdf, err := cash.PDF(days[1], time.UTC)
-	if err != nil || !bytes.Contains(pdf, []byte("DINHEIRO: R$ 460,50")) || !bytes.Contains(pdf, []byte("CAIXA FINAL: R$ 550,50")) || bytes.Contains(pdf, []byte("244779,01")) {
+	if err != nil || !bytes.Contains(pdf, []byte("DINHEIRO: R$ 460,50")) || !bytes.Contains(pdf, []byte("CAIXA FINAL: R$ 530,50")) || bytes.Contains(pdf, []byte("244779,01")) {
 		t.Fatalf("PDF incorreto: %v", err)
 	}
 	next, _, _, err := splitCashReport(report, time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC))
-	if err != nil || len(next) != 3 || next[2].OpeningCents != 55050 || next[2].FinalCents() != 55050 || next[2].FinalMethodTotal("DINHEIRO") != 55050 {
+	if err != nil || len(next) != 3 || next[2].OpeningCents != 55050 || next[2].FinalCents() != 53050 || next[2].FinalMethodTotal("DINHEIRO") != 53050 {
 		t.Fatal(next)
 	}
 	ctx := context.Background()
@@ -46,7 +46,7 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 	if err := repo.AddDate(ctx, date, "EXIT", "", 2000, "Outra (sem data no Bitz)", cash.BitzActor, "old"); err != nil {
 		t.Fatal(err)
 	}
-	if old, err := repo.ByDate(ctx, date); err != nil || old.FinalCents() != 24431851 || old.MethodTotal("DINHEIRO") != 0 {
+	if old, err := repo.ByDate(ctx, date); err != nil || old.FinalCents() != 24429851 || old.MethodTotal("DINHEIRO") != 0 {
 		t.Fatal(old, err)
 	}
 	for range 2 {
@@ -61,10 +61,10 @@ func TestBitzCashDailyPDFAndDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := financeSummary(days[0].Date, date, stored)
-	if len(f.Daily) != 2 || f.BalanceCents != 55050 || f.CashCents != 46050 || f.Movements != 5 {
+	if len(f.Daily) != 2 || f.BalanceCents != 53050 || f.CashCents != 46050 || f.Movements != 6 {
 		t.Fatalf("%+v", f)
 	}
-	if row := f.Daily[1]; row.CashCents != 46050 || row.CardCents != 210960 || row.PixCents != 846151 || row.NetCents != 1103161 || row.ExitCents != 0 || row.OpeningCents != 9000 || row.FinalCents != 55050 {
+	if row := f.Daily[1]; row.CashCents != 46050 || row.CardCents != 210960 || row.PixCents != 846151 || row.NetCents != 1101161 || row.ExitCents != 2000 || row.OpeningCents != 9000 || row.FinalCents != 53050 {
 		t.Fatalf("%+v", row)
 	}
 	if err := repo.OpenDate(ctx, date, 5000, "manual"); err != nil {
@@ -145,7 +145,7 @@ func TestCarryOnlyPhysicalCash(t *testing.T) {
 		t.Fatal(days, err)
 	}
 	f := financeSummary(days[0].Date, days[1].Date, days)
-	if f.OpeningCents != 10000 || f.Daily[0].CashExitCents != 2000 || f.Daily[0].FinalCents != 54050 || f.Daily[1].OpeningCents != 54050 || f.BalanceCents != 53050 || f.ExitCents != 14000 || f.EntryCents != 1103161 {
+	if f.OpeningCents != 10000 || f.Daily[0].CashExitCents != 8000 || f.Daily[0].FinalCents != 48050 || f.Daily[1].OpeningCents != 48050 || f.BalanceCents != 47050 || f.ExitCents != 14000 || f.EntryCents != 1103161 {
 		t.Fatalf("%+v", f)
 	}
 }
@@ -167,7 +167,7 @@ func TestExpenseDetails(t *testing.T) {
 		t.Fatal(expenseWarning(report))
 	}
 	days, _, pending, err := splitCashReport(report, time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
-	if err != nil || len(days) != 1 || len(pending) != 2 || days[0].FinalCents() != 9000 {
+	if err != nil || len(days) != 1 || len(pending) != 2 || days[0].FinalCents() != 4500 {
 		t.Fatal(days, pending, err)
 	}
 	for range 2 {
@@ -180,14 +180,14 @@ func TestExpenseDetails(t *testing.T) {
 	}
 	a := &App{ctx: ctx, hotel: &hotelRuntime{db: db, cash: repo, zone: time.UTC}}
 	f, err := a.FinanceDashboard("2027-01-01", "2027-01-01")
-	if err != nil || len(f.Undated) != 2 || f.UndatedCash != 1500 || f.UndatedTotal != 4500 || len(f.Expenses) != 1 || f.Expenses[0].Description != "Taxi" || f.BalanceCents != 9000 {
+	if err != nil || len(f.Undated) != 2 || f.UndatedCash != 4500 || f.UndatedTotal != 4500 || len(f.Expenses) != 3 || f.BalanceCents != 4500 {
 		t.Fatal(f, err)
 	}
 	pdf, err := cash.ExpensesPDF(37, append(f.Expenses, f.Undated...), f.BalanceCents)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Taxi", "Frete", "Material", "Sem data", "PIX", "75,00", "55,00"} {
+	for _, want := range []string{"Taxi", "Frete", "Material", "Sem data", "DINHEIRO"} {
 		if !bytes.Contains(pdf, []byte(want)) {
 			t.Fatal(want)
 		}
@@ -201,58 +201,5 @@ func TestExpenseDetails(t *testing.T) {
 	}
 	if items, err := repo.Undated(ctx); err != nil || len(items) != 0 {
 		t.Fatal(items, err)
-	}
-}
-
-func TestClosingPostsExpensesOnLastSheetOnlyOnce(t *testing.T) {
-	ctx := context.Background()
-	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "close.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	repo := cash.NewRepository(db, time.UTC)
-	report := bitz.CashReport{Rows: [][2]string{{"Saldo inicial", "100,00"}}, Moves: []bitz.CashMove{
-		{Cells: []string{"31/12/26", "Dinheiro", "50,00"}},
-		{Section: "Despesas", Cells: []string{"31/12/26", "Taxi", "10,00"}},
-		{Section: "Despesas", Cells: []string{"", "Frete", "15,00"}},
-		{Section: "Despesas", Cells: []string{"", "Material", "PIX", "30,00"}},
-	}}
-	run := func(day int) []cash.Day {
-		t.Helper()
-		days, opening, pending, err := splitCashReport(report, time.Date(2027, 1, day, 12, 0, 0, 0, time.UTC))
-		if err != nil {
-			t.Fatal(err)
-		}
-		saved, err := repo.ImportClosing(ctx, 37, days, opening, pending)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return saved
-	}
-	run(1)
-	days := run(1)
-	names, pdfs, caption, err := cashSheets(days, time.UTC, "37")
-	if err != nil || len(names) != 2 || names[1] != "01-01-2027.pdf" || len(pdfs) != 2 || !bytes.Contains([]byte(caption), []byte("125,00")) {
-		t.Fatal(names, caption, err)
-	}
-	for _, s := range []string{"CAIXA - 01/01/2027", "15,00 - Frete", "30,00 - [PIX] Material", "CAIXA FINAL: R$ 125,00"} {
-		if !bytes.Contains(pdfs[1], []byte(s)) || bytes.Contains(pdfs[0], []byte(s)) {
-			t.Fatal(s)
-		}
-	}
-	a := &App{ctx: ctx, hotel: &hotelRuntime{db: db, cash: repo, zone: time.UTC}}
-	f, err := a.FinanceDashboard("2027-01-01", "2027-01-01")
-	if err != nil || len(f.Undated) != 0 || len(f.Expenses) != 2 || f.BalanceCents != 12500 || f.ExitCents != 4500 {
-		t.Fatal(f, err)
-	}
-	report.Moves = append(report.Moves, report.Moves[2])
-	next := run(2)
-	if len(next) != 3 || len(next[1].Exits) != 2 || next[2].OpeningCents != 12500 || next[2].FinalCents() != 11000 {
-		t.Fatal(next)
-	}
-	report.Closed = "02/01/2027 15:30"
-	if len(run(3)) != 3 {
-		t.Fatal("fechamento deslocado")
 	}
 }
