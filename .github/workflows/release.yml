@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.12
+    VERSION: 0.32.13
 
 jobs:
   release:
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          O orçamento volta a mostrar a configuração da suíte. Para dois adultos com crianças de 2 e 7 anos ou de 2 e 3 anos, o Tino exibe Triplo + 01 cortesia infantil.
+          Despesas sempre saem como retirada em dinheiro e debitam o caixa final da última folha.
 
           A regra vale por suíte, independentemente da ordem das idades. A consulta mantém as idades e a ocupação completas e preserva os preços retornados pela OmniBees.
 
