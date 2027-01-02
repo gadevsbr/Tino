@@ -111,6 +111,18 @@ func (a *App) editReview(ctx context.Context, s conversation.Session, p publicQu
 		p.EditChildren = 0
 		return show("")
 	}
+	if p.Rooms > 1 && len(p.RoomData) == p.Rooms && coupleCorrection.MatchString(words(raw)) {
+		for _, room := range p.RoomData {
+			if len(room.Ages) > 3 {
+				return a.quoteHandoff(ctx, s)
+			}
+		}
+		for i := range p.RoomData {
+			p.RoomData[i].Adults = 2
+		}
+		p.Edit, p.EditRoom, p.EditChildren = "", 0, 0
+		return show("Anotei um casal por quarto e mantive as crianças nas suítes indicadas. Posso consultar os valores? Responda *sim* ou *corrigir*.")
+	}
 	switch text {
 	case "resumo", "voltar", "desfazer edicao":
 		return done()

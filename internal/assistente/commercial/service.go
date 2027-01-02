@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/gadevsbr/tino/internal/assistente/hotelpolicy"
+	"github.com/gadevsbr/tino/internal/assistente/utils"
 	"hash/fnv"
 	"regexp"
 	"strconv"
@@ -659,6 +660,17 @@ func (s *Service) Handle(ctx context.Context, in Input) (result Reply, failure e
 			}
 		}
 		return r, s.save(ctx, in, st)
+	}
+	normalizedGuest := utils.Normalize(guestMessage)
+	if !in.Audio && adjacentRequest.MatchString(normalizedGuest) {
+		r, err := s.escalate(ctx, in, st, "Verificar possibilidade de quartos próximos.\n"+handoffSummary(st))
+		r.Text = "A equipe precisa conferir se os quartos podem ficar próximos. Vou encaminhar seu pedido."
+		return r, err
+	}
+	if !in.Audio && accessRequest.MatchString(normalizedGuest) {
+		r, err := s.escalate(ctx, in, st, "Verificar andar, acesso e adaptações solicitadas antes da reserva.\n"+handoffSummary(st))
+		r.Text = "A consulta não confirma se há suíte no térreo nem as condições de acesso à suíte. Vou chamar a equipe de reservas para verificar isso com você."
+		return r, err
 	}
 	human := !in.Audio && (WantsHuman(text) || ((idle || st.AwaitingChoice) && text == "2"))
 	if human {

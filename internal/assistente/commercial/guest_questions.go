@@ -56,9 +56,6 @@ func WantsCorrection(raw string) bool {
 // from the current offer, and require an explicit choice before proceeding.
 func roomPreference(raw string, room QuoteRoom) (string, string) {
 	text := utils.Normalize(raw)
-	if strings.Contains(text, "terreo") || strings.Contains(text, "parte de baixo") || strings.Contains(text, "andar de baixo") || strings.Contains(text, "sem escada") || strings.Contains(text, "acessivel") {
-		return "A consulta não confirma se há suíte no térreo ou sem escadas. Vou chamar a equipe de reservas para verificar essa preferência para você.", "Verificar andar e acesso à suíte com o hóspede."
-	}
 	noBalcony := strings.Contains(text, "sem varanda") || strings.Contains(text, "sem sacada")
 	simple := strings.Contains(text, "mais simples") || strings.Contains(text, "suite interna") || strings.Contains(text, "quarto interno")
 	if !simple && !noBalcony || text == "suite interna" {

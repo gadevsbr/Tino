@@ -174,6 +174,11 @@ func (a *App) intake(ctx context.Context, p *publicQuotePayload, text string) st
 			return text
 		}
 	}
+	if rs := familyRooms(w); len(rs) > 0 {
+		p.DraftRooms = rs
+		p.PendingGuests = ""
+		return strings.Join(dates, " ")
+	}
 	complex := partners.MatchString(w) || perRoom.MatchString(w) || peopleRE.MatchString(w) && kidsRE.MatchString(w) || len(adultsRE.FindAllString(w, -1)) > 1
 	bundled := len(dates) > 0 && guestHint.MatchString(w)
 	if !complex && !bundled && (!guestHint.MatchString(w) || len(strings.Fields(w)) < 5) && !strings.Contains(w, "dia ") {

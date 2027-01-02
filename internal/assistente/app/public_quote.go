@@ -23,6 +23,11 @@ type publicRoom struct {
 	Ages   []int `json:"ages"`
 }
 type publicQuotePayload struct {
+	Periods           []string `json:",omitempty"`
+	ArrivalDay        string   `json:",omitempty"`
+	AlternativeAdults int      `json:",omitempty"`
+	FragmentAges      []int    `json:",omitempty"`
+
 	Preference string
 	Split      *splitRequest
 
@@ -93,6 +98,16 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		return commercial.QuoteReply{Progress: session.Type != previousType || session.Payload != previousPayload, Exact: true, DatePrompt: session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS", Text: prompt, Active: true}, nil
 	}
 	w0 := words(text)
+	if w0 == "quero 1 quarto interna" || w0 == "quero 1 quarto interno" {
+		p.Preference = "interna"
+		if session.Type == reviewStep {
+			return a.review(ctx, session, p, "")
+		}
+		if session.Type == "PUBLIC_QUOTE_CHECKIN" && p.PendingGuests == "" && len(p.DraftRooms) == 0 {
+			p.PendingGuests = "1 quarto"
+			return save("Anotei a preferência por *suíte interna*. Quais as datas de entrada e saída?")
+		}
+	}
 	if deluxeRequest.MatchString(w0) && !strings.Contains(w0, "nao") {
 		p.Preference = "Deluxe"
 	}
@@ -130,6 +145,10 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 	}
 	if session.Type == reviewStep || session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" {
 		var question string
+		text, question = p.dateFragment(text, session.Type == reviewStep)
+		if question != "" {
+			return save(question)
+		}
 		text, question = p.resolveDays(commercial.RelativeStayDates(text, time.Now()), session.Type == reviewStep)
 		if question != "" {
 			return save(question)
@@ -137,6 +156,18 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 	}
 	if session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS" || session.Type == "PUBLIC_QUOTE_ROOM_ADULTS" && len(p.RoomData) == 0 {
 		ds, rest := commercial.StayInput(text)
+		if session.Type == "PUBLIC_QUOTE_CHECKIN" || session.Type == "PUBLIC_QUOTE_CHECKOUT" {
+			if len(ds) == 0 {
+				if question := p.guestFragment(text); question != "" {
+					return save(question)
+				}
+			} else if len(p.FragmentAges) > 0 {
+				fragment := strings.TrimSuffix(strings.TrimSuffix(utils.Normalize(rest), " a"), " de")
+				if ordinalAge.MatchString(fragment) && p.guestFragment(fragment) != "" {
+					text = strings.Join(ds, " ")
+				}
+			}
+		}
 		if rs, multi := listedRooms(rest); multi {
 			if len(rs) == 0 {
 				return save("Pode separar os quartos em linhas, com os adultos, as crianças e as idades em cada um?")
@@ -292,7 +323,8 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		if (session.Type == "PUBLIC_QUOTE_ROOMS" || session.Type == "PUBLIC_QUOTE_ROOM_ADULTS" && p.Rooms == 1) && rooms <= 1 && rooms != 0 && adults > 0 && len(p.RoomData) == 0 {
 			n, ages := childInput(w, false)
 			if adults+max(n, 0) > 5 {
-				p.Split = &splitRequest{Adults: adults, Children: n, Ages: ages}
+				p.Split = &splitRequest{Adults: adults, Children: n, Ages: ages, Alternative: p.AlternativeAdults}
+				p.AlternativeAdults = 0
 				return a.splitTurn(ctx, session, p, "", fetch)
 			}
 		}
