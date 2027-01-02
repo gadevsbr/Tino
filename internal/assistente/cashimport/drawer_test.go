@@ -17,3 +17,28 @@ func TestDrawerPDF(t *testing.T) {
 		t.Fatalf("%+v %v", doc, e)
 	}
 }
+
+func TestIgnoreVoidRowsOnly(t *testing.T) {
+	for _, s := range []string{"R$ 100,00 - Pagamento excluído", "R$ 33,00 - Exclusão de dinheiro", "R$ 50,00 - Cancelado"} {
+		if _, ok := movement(s); ok {
+			t.Error(s)
+		}
+	}
+	for _, s := range []string{"R$ 20,00 - Estorno PIX", "R$ 35,00 - Taxa de cancelamento"} {
+		if _, ok := movement(s); !ok {
+			t.Error(s)
+		}
+	}
+}
+
+func TestEqualPositionGlyphsPreserveReadingOrder(t *testing.T) {
+	var items []piece
+	for _, s := range []string{"R$120,00-Restaurante", "R$120,00-Excluído"} {
+		for _, r := range s {
+			items = append(items, piece{x: 34, y: 700, text: string(r)})
+		}
+	}
+	if got := rowText(groupRows(items)[0]); got != "R$120,00-RestauranteR$120,00-Excluído" {
+		t.Fatal(got)
+	}
+}

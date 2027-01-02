@@ -85,6 +85,50 @@ func cashSheets(days []cash.Day, zone *time.Location, code string) ([]string, []
 	return names, pdfs, caption, nil
 }
 
+// Only a receipt ID identifies an individual payment. Room, order and
+// reservation numbers can be shared by several valid payments.
+func voidCashMove(m bitz.CashMove) bool {
+	if m.Excluded || cash.ExcludedLabel(m.Section) {
+		return true
+	}
+	for _, c := range m.Cells {
+		if cash.ExcludedLabel(c) {
+			return true
+		}
+	}
+	return false
+}
+func excludedCashRows(report bitz.CashReport) []bool {
+	ids := map[string]bool{}
+	skip := make([]bool, len(report.Moves))
+	for i, m := range report.Moves {
+		if voidCashMove(m) {
+			skip[i] = true
+			if id := strings.TrimSpace(m.ReceiptID); id != "" && id != "0" {
+				ids[id] = true
+			}
+		}
+	}
+	for i, m := range report.Moves {
+		if ids[strings.TrimSpace(m.ReceiptID)] {
+			skip[i] = true
+		}
+	}
+	return skip
+}
+
+func reportDate(raw string) string {
+	m := moveDateRE.FindStringSubmatch(strings.TrimSpace(raw))
+	if m == nil {
+		return ""
+	}
+	year := m[3]
+	if len(year) == 2 {
+		year = "20" + year
+	}
+	return year + "-" + m[2] + "-" + m[1]
+}
+
 // Carry only physical cash from the Bitz opening to subsequent days.
 func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, []cash.Movement, error) {
 	opening := int64(0)
@@ -110,7 +154,23 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 	}
 	days := map[string]*cash.Day{}
 	var undated []cash.Movement
+	opened := reportDate(report.Opened)
+	closingDate := now.Format("2006-01-02")
+	if report.Closed != "" {
+		closingDate = reportDate(report.Closed)
+	}
+	skip := excludedCashRows(report)
 	for index, move := range report.Moves {
+		if skip[index] {
+			// Clear stale Bitz imports even if this was the last movement on that date.
+			if len(move.Cells) > 0 {
+				date := reportDate(move.Cells[0])
+				if _, e := time.Parse("2006-01-02", date); e == nil && date >= opened && date <= closingDate && days[date] == nil {
+					days[date] = &cash.Day{Date: date}
+				}
+			}
+			continue
+		}
 		if len(move.Cells) < 3 && !(move.Section == "Despesas" && len(move.Cells) == 2) {
 			continue
 		}
@@ -133,20 +193,13 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 		if expense && value < 0 {
 			value = -value
 		}
-		m := moveDateRE.FindStringSubmatch(strings.TrimSpace(move.Cells[0]))
-		if m == nil && expense && value != 0 {
-			undated = append(undated, cash.Movement{Kind: "saida", Method: method, Description: desc, Cents: value})
+		date := reportDate(move.Cells[0])
+		if date == "" {
+			if expense && value != 0 {
+				undated = append(undated, cash.Movement{Kind: "saida", Method: method, Description: desc, Cents: value})
+			}
 			continue
 		}
-
-		if m == nil {
-			continue
-		}
-		year := m[3]
-		if len(year) == 2 {
-			year = "20" + year
-		}
-		date := year + "-" + m[2] + "-" + m[1]
 		day := days[date]
 		if day == nil {
 			day = &cash.Day{Date: date}
@@ -166,17 +219,6 @@ func splitCashReport(report bitz.CashReport, now time.Time) ([]cash.Day, int64, 
 			continue
 		}
 		day.Entries = append(day.Entries, cash.Movement{Kind: "entrada", Method: method, Description: desc, Cents: value})
-	}
-	closingDate := now.Format("2006-01-02")
-	if report.Closed != "" {
-		closingDate = ""
-		if m := moveDateRE.FindStringSubmatch(strings.TrimSpace(report.Closed)); m != nil {
-			year := m[3]
-			if len(year) == 2 {
-				year = "20" + year
-			}
-			closingDate = year + "-" + m[2] + "-" + m[1]
-		}
 	}
 	if closingDate != "" && (len(days) > 0 || len(undated) > 0 || generic != "") && days[closingDate] == nil {
 		days[closingDate] = &cash.Day{Date: closingDate}
@@ -283,8 +325,9 @@ func parseBRL(value string) (int64, bool) {
 // A summary row is never a movement. Warn if the detail doesn't reconcile.
 func expenseWarning(report bitz.CashReport) string {
 	var actual int64
-	for _, m := range report.Moves {
-		if m.Section != "Despesas" || len(m.Cells) < 2 {
+	skip := excludedCashRows(report)
+	for i, m := range report.Moves {
+		if skip[i] || m.Section != "Despesas" || len(m.Cells) < 2 {
 			continue
 		}
 		v, _ := parseBRL(m.Cells[len(m.Cells)-1])

@@ -256,3 +256,51 @@ func TestClosingPostsExpensesOnLastSheetOnlyOnce(t *testing.T) {
 		t.Fatal("fechamento deslocado")
 	}
 }
+
+func TestCashOmitsDeletedReceiptsAndPreservesReposts(t *testing.T) {
+	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	report := bitz.CashReport{Rows: [][2]string{{"Saldo inicial", "100,00"}, {"Despesas", "15,00"}}, Moves: []bitz.CashMove{
+		{ReceiptID: "123", Section: "Restaurante", Cells: []string{"01/01/27", "Dinheiro", "695,20"}},
+		{ReceiptID: "124", Section: "Restaurante", Cells: []string{"01/01/27", "Dinheiro", "695,20"}},
+		{ReceiptID: "123", Section: "Exclusões do caixa", Cells: []string{"02/01/27", "Dinheiro", "-695,20"}},
+		{Section: "Despesas", Cells: []string{"", "Despesa excluída", "400,00"}},
+		{Section: "Despesas", Cells: []string{"", "Mercado", "15,00"}},
+		{Section: "Despesas", Excluded: true, Cells: []string{"", "Compra", "25,00"}},
+		{Section: "Restaurante", Cells: []string{"02/01/27", "PIX", "REMOVIDO", "inválido"}},
+		{Section: "Reservas", Cells: []string{"02/01/27", "Cartão", "Cancelado", "500,00"}},
+		{Section: "Reservas", Cells: []string{"02/01/27", "Cartão", "Taxa de cancelamento", "30,00"}},
+	}}
+	days, opening, undated, e := splitCashReport(report, now)
+	if e != nil || len(days) != 2 || len(undated) != 1 || expenseWarning(report) != "" {
+		t.Fatal(days, undated, e, expenseWarning(report))
+	}
+	ctx := context.Background()
+	db, e := database.Open(ctx, filepath.Join(t.TempDir(), "check.db"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	repo := cash.NewRepository(db, time.UTC)
+	for range 2 {
+		stored, e := repo.ImportClosing(ctx, 142, days, opening, undated)
+		if e != nil || len(stored) != 2 {
+			t.Fatal(stored, e)
+		}
+		if len(stored[0].Entries) != 1 || stored[0].FinalCents() != 79520 || stored[1].OpeningCents != 79520 || stored[1].FinalCents() != 78020 || len(stored[1].Entries) != 1 || stored[1].EntryTotal() != 3000 || stored[1].ExitTotal() != 1500 {
+			t.Fatal(stored)
+		}
+		_, pdfs, _, e := cashSheets(stored, time.UTC, "142")
+		if e != nil || len(pdfs) != 2 || bytes.Contains(pdfs[1], []byte("695,20")) || bytes.Contains(pdfs[1], []byte("500,00")) {
+			t.Fatal(e)
+		}
+	}
+	report.Moves[1].Excluded = true
+	days, opening, undated, e = splitCashReport(report, now)
+	if e != nil {
+		t.Fatal(e)
+	}
+	stored, e := repo.ImportClosing(ctx, 142, days, opening, undated)
+	if e != nil || len(stored[0].Entries) != 0 || stored[1].FinalCents() != 8500 {
+		t.Fatal(stored, e)
+	}
+}

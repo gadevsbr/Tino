@@ -676,18 +676,42 @@ class Flow:
           if (!res.ok) return null;
           const html = await res.text();
           const doc = new DOMParser().parseFromString(html, 'text/html');
+          // Deleted rows may remain in Bitz's HTML, including in collapsed audit tables.
+          // Never infer deletion from colour, visibility, amount or a delete button.
+          const folded = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+          const inactive = /\b(?:exclusao|exclusoes|excluid[ao]s?|cancelad[ao]s?|removid[ao]s?|deleted|cancelled|canceled|removed)\b/;
+          const marked = el => el.closest('[data-excluido="true"],[data-excluido="1"],[data-deleted="true"],[data-cancelado="true"],.deleted,.excluido,.excluida,.cancelado,.cancelada,.cancelled,.canceled,.removed') ||
+            inactive.test(folded(el.getAttribute('data-status') || '')) ||
+            /line-through/i.test(el.style.textDecoration || '');
+          for (const tr of doc.querySelectorAll('tr')) {
+            if (!tr.querySelector('table') && (marked(tr) || [...tr.cells].some(c => marked(c) || c.querySelector('del,s,strike') || inactive.test(folded(c.textContent))))) tr.dataset.tinoVoid='1';
+          }
           const rows = [];
           for (const tr of doc.querySelectorAll('tr')) {
+            if (tr.dataset.tinoVoid) continue;
             const cells = [...tr.querySelectorAll('td,th')].map(c => (c.innerText || '').replace(/\s+/g, ' ').trim());
             if (cells.length === 2 && cells[0] && /R\$|BRL/.test(cells[1])) rows.push(cells);
           }
           const movements = [];
-          let section = '';
+          let section = '', auditTable = false;
           const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT);
           let node;
           while ((node = walker.nextNode())) {
             const t = (node.innerText || '').replace(/\s+/g, ' ').trim();
             const label = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/:$/, '').trim();
+            const heading = node.matches('h1,h2,h3,h4,h5,h6,caption,legend,strong,b,th,td,div,span,p') &&
+              !node.querySelector('table,tr') &&
+              (!node.closest('tr') || node.closest('tr').cells.length === 1);
+            if (heading && label && label.length < 100 && !/^\d{2}\//.test(label)) {
+              if (inactive.test(folded(label)) || /^cancelamentos?\b/i.test(label)) auditTable = true;
+              else if (/^(?:recebimentos?|despesas?|saidas?|resumo|totais|saldo final|formas de pagamento)\b/i.test(label)) auditTable = false;
+            }
+            if (node.tagName==='TR' && (node.dataset.tinoVoid || auditTable) && node.cells.length>1 && !node.querySelector('table')) {
+              const receiptId = node.dataset.recebimentoId || node.dataset.idRecebimento || '';
+              const date = [...node.cells].map(c=>c.textContent.trim()).find(v=>/^\d{2}\/\d{2}\/\d{2}/.test(v));
+              if (date || receiptId) movements.push({section,receiptId,excluded:true,cells:[date || '']});
+            }
+            if (node.closest('tr[data-tino-void]') || auditTable) continue;
             if (/^Recebimentos?\b/i.test(label) && !/\d/.test(label)) section = t.replace(/^Recebimentos?\s*/i, '') || 'Recebimento';
             if (/^(?:despesas?|saidas?)(?: do caixa)?$/i.test(label) && !(node.tagName==='TD' && node.parentElement.cells.length>1)) section = 'Despesas';
             if (/^(resumo|totais|saldo final|conferencia|formas de pagamento)$/i.test(label)) section = '';
@@ -695,7 +719,7 @@ class Flow:
             const cells = [...node.cells].map(c => (c.textContent || '').replace(/\s+/g, ' ').trim());
             if (cells.length < 2 || node.querySelector('table')) continue;
             if (section !== 'Despesas') {
-              if (cells.length >= 3 && /^\d{2}\/\d{2}\/\d{2}/.test(cells[0])) movements.push({section,cells});
+              if (cells.length >= 3 && /^\d{2}\/\d{2}\/\d{2}/.test(cells[0])) movements.push({section,cells,receiptId:node.dataset.recebimentoId || node.dataset.idRecebimento || ''});
               continue;
             }
             // Some Bitz tables put an ID before the date or omit the date entirely.

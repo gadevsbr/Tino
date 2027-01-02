@@ -32,8 +32,10 @@ type CashReport struct {
 }
 
 type CashMove struct {
-	Section string   `json:"section"`
-	Cells   []string `json:"cells"`
+	ReceiptID string   `json:"receiptId,omitempty"`
+	Excluded  bool     `json:"excluded,omitempty"`
+	Section   string   `json:"section"`
+	Cells     []string `json:"cells"`
 }
 
 func (r *ScraplingRunner) TestAccess(ctx context.Context, cfg Config, password string) error {

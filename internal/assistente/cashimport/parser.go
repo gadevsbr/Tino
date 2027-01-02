@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gadevsbr/tino/internal/assistente/cash"
 	"github.com/ledongthuc/pdf"
 )
 
@@ -127,7 +128,7 @@ func Parse(filename string, data []byte) (Document, error) {
 }
 
 func groupRows(items []piece) []row {
-	sort.Slice(items, func(i, j int) bool {
+	sort.SliceStable(items, func(i, j int) bool {
 		if absf(items[i].y-items[j].y) < 1 {
 			return items[i].x < items[j].x
 		}
@@ -148,7 +149,7 @@ func groupRows(items []piece) []row {
 		}
 	}
 	for i := range rows {
-		sort.Slice(rows[i], func(a, b int) bool { return rows[i][a].x < rows[i][b].x })
+		sort.SliceStable(rows[i], func(a, b int) bool { return rows[i][a].x < rows[i][b].x })
 	}
 	return rows
 }
@@ -249,6 +250,9 @@ func parseExits(rows []row, modern bool) []Movement {
 	return out
 }
 func movement(text string) (Movement, bool) {
+	if cash.ExcludedLabel(text) {
+		return Movement{}, false
+	}
 	text = strings.TrimSpace(text)
 	m := moneyRE.FindStringSubmatch(text)
 	if len(m) == 0 {
