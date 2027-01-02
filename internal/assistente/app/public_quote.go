@@ -23,6 +23,7 @@ type publicRoom struct {
 	Ages   []int `json:"ages"`
 }
 type publicQuotePayload struct {
+	RoomFeatures      string   `json:",omitempty"`
 	Periods           []string `json:",omitempty"`
 	ArrivalDay        string   `json:",omitempty"`
 	AlternativeAdults int      `json:",omitempty"`
@@ -98,6 +99,12 @@ func (a *App) publicQuote(ctx context.Context, account, contact, text string, fe
 		return commercial.QuoteReply{Progress: session.Type != previousType || session.Payload != previousPayload, Exact: true, DatePrompt: session.Type == "PUBLIC_QUOTE_CHECKOUT" || session.Type == "PUBLIC_QUOTE_ROOMS", Text: prompt, Active: true}, nil
 	}
 	w0 := words(text)
+	if features := requestedFeatures(w0); features != "" {
+		p.RoomFeatures = features
+		if session.Type == reviewStep && !reviewDate.MatchString(text) && !adultsRE.MatchString(w0) && !kidsRE.MatchString(w0) {
+			return a.review(ctx, session, p, "")
+		}
+	}
 	if w0 == "quero 1 quarto interna" || w0 == "quero 1 quarto interno" {
 		p.Preference = "interna"
 		if session.Type == reviewStep {
@@ -663,7 +670,11 @@ func (a *App) finishPublicRooms(ctx context.Context, session conversation.Sessio
 	if err := a.sessions.Save(ctx, session); err != nil {
 		return commercial.QuoteReply{}, err
 	}
-	return commercial.QuoteReply{Exact: true, Text: fmt.Sprintf("Encontrei opções para sua hospedagem de %s a %s. Os valores por quarto são para o período inteiro.", p.CheckIn, p.CheckOut), Messages: messages, Categories: categories, Plan: plan}, nil
+	intro := fmt.Sprintf("Encontrei opções para sua hospedagem de %s a %s. Os valores por quarto são para o período inteiro.", p.CheckIn, p.CheckOut)
+	if p.RoomFeatures != "" {
+		intro += "\n" + p.featureNotice()
+	}
+	return commercial.QuoteReply{Exact: true, Text: intro, Messages: messages, Categories: categories, Plan: plan}, nil
 }
 func (a *App) finishGroupQuote(ctx context.Context, session conversation.Session, p publicQuotePayload) (commercial.QuoteReply, error) {
 	session.Status = "COMPLETED"

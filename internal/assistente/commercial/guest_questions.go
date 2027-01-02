@@ -11,7 +11,7 @@ import (
 func guestQuestion(message string, plan *QuotePlan, room int) string {
 	text := utils.Normalize(message)
 	switch {
-	case strings.Contains(text, "piscina") || strings.Contains(text, "estacionamento") || strings.Contains(text, "aceita pet"):
+	case strings.Contains(text, "piscina") || strings.Contains(text, "estacionamento"):
 		return "A recepção pode confirmar esse detalhe. Envie *atendente* se quiser falar com a equipe."
 	case strings.Contains(text, "desconto"):
 		return "Para verificar uma condição especial, envie *atendente*. Os preços da consulta seguem as tarifas disponíveis."

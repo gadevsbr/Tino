@@ -42,6 +42,9 @@ func summary(p publicQuotePayload, note string) string {
 	if p.Preference != "" {
 		fmt.Fprintf(&b, "Preferência: %s\n", p.Preference)
 	}
+	if p.RoomFeatures != "" {
+		b.WriteString(p.featureNotice() + "\n")
+	}
 	if p.Rooms > 6 {
 		fmt.Fprintf(&b, "Grupo: %s\n", roomConfiguration(publicRoom{p.TotalAdults, p.GroupAges}))
 	} else {

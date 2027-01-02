@@ -29,7 +29,7 @@ func countPtr(n int) *int { return &n }
 var twoFamilies = regexp.MustCompile(`^(?:para )?2 quartos (?:1 )?casal (?:com |xm |e )?(?:1 )?(?:filh[oa]|crianca) (?:de )?(\d{1,2}) anos? (?:e )?(?:outr[ao]|1) casal (?:com |xm |e )?(?:1 )?(?:filh[oa]|crianca) (?:de )?(\d{1,2}) anos?$`)
 
 func localRooms(w string) []commercial.StayRoom {
-	if m := twoFamilies.FindStringSubmatch(w); m != nil {
+	if m := twoFamilies.FindStringSubmatch(trimPeriodConnector(w)); m != nil {
 		first, _ := strconv.Atoi(m[1])
 		second, _ := strconv.Atoi(m[2])
 		if first < 18 && second < 18 {

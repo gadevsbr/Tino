@@ -45,6 +45,12 @@ func listedRooms(raw string) ([]commercial.StayRoom, bool) {
 		return nil, false
 	}
 	w := words(raw)
+	if twoFamilies.MatchString(trimPeriodConnector(w)) {
+		return nil, false // localRooms already understands both family descriptions.
+	}
+	if rs, found := pairedDescriptions(w); found {
+		return rs, true
+	}
 	labels := repeatedRoom.FindAllStringIndex(w, -1)
 	if len(labels) < 2 {
 		numbered := numberedRoom.FindAllStringSubmatchIndex(w, -1)
@@ -262,4 +268,61 @@ func splitMissing(req *splitRequest) string {
 		return "Falta a idade de cada criança."
 	}
 	return "Posso consultar uma divisão em quartos?"
+}
+
+var occupancyInPreference = regexp.MustCompile(`\b(?:[0-9]+|adultos?|casal|criancas?|filh[ao]s?|bebes?)\b`)
+var roomPairDescription = regexp.MustCompile(`^(?:para |quero |preciso de )?2 quartos (?:sendo )?(?:1|o primeiro)(?: quarto)? (?:com |para |pra )?(.+?) (?:e )?(?:o )?(?:outr[oa]|segund[oa])(?: quarto)? (?:com |para |pra )?(.+)$`)
+var adultsOnlyDescription = regexp.MustCompile(`^(?:(?:so|apenas) )?(?:[1-5] adultos?|(?:1 )?casal)$`)
+
+// In a complete pair, a listed room like "outro com dois adultos" is
+// an occupancy to review. A standalone adult count still needs a child question.
+func pairedDescriptions(w string) ([]commercial.StayRoom, bool) {
+	w = trimPeriodConnector(w)
+	if i := strings.Index(w, " preferencia "); i >= 0 && !occupancyInPreference.MatchString(w[i:]) {
+		w = w[:i]
+	}
+	parts := roomPairDescription.FindStringSubmatch(w)
+	if parts == nil {
+		return nil, false
+	}
+	var result []commercial.StayRoom
+	for _, part := range parts[1:] {
+		if roomsRE.MatchString(part) || peopleRE.MatchString(part) {
+			return nil, true
+		}
+		r, ok := describedRoom(part)
+		if !ok {
+			return nil, true
+		}
+		if r.Children == nil && adultsOnlyDescription.MatchString(part) {
+			r.Children = countPtr(0)
+		}
+		result = append(result, r)
+	}
+	return result, true
+}
+
+func requestedFeatures(w string) string {
+	if strings.Contains(w, "nao ") {
+		return ""
+	}
+	var features []string
+	if strings.Contains(w, "reformad") {
+		features = append(features, "quartos reformados")
+	}
+	front := strings.Contains(w, "frente para a praia") || strings.Contains(w, "frente pra praia") || strings.Contains(w, "frente para o mar")
+	lateral := strings.Contains(w, "vista lateral")
+	switch {
+	case front && lateral && strings.Contains(w, " ou "):
+		features = append(features, "de frente para a praia ou com vista lateral")
+	case front:
+		features = append(features, "de frente para a praia")
+	case lateral:
+		features = append(features, "com vista lateral")
+	}
+	return strings.Join(features, " ")
+}
+
+func (p publicQuotePayload) featureNotice() string {
+	return "Preferência: " + p.RoomFeatures + ". A equipe precisa confirmar essas características."
 }

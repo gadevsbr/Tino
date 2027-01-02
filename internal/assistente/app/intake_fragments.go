@@ -84,8 +84,12 @@ var coupleCorrection = regexp.MustCompile(`^(?:vai ser |sera |quero |coloca )?(?
 var familyBaby = regexp.MustCompile(`^(?:1 )?casal com (?:1 )?bebe de (\d{1,2}) (meses|anos?) (?:numa?|em 1) quarto e outro casal sem (?:filhos|criancas) (?:na outra|no outro)$`)
 var withParents = regexp.MustCompile(`^(?:1 )?quarto (?:pra|para) mim e (?:minha|meu) filh[ao] de (\d{1,2})(?: anos?)? e outr[ao] (?:pros|para (?:os )?) ?meus pais$`)
 
+func trimPeriodConnector(w string) string {
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(w, " a"), " de"))
+}
+
 func familyRooms(w string) []commercial.StayRoom {
-	w = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(w, " a"), " de"))
+	w = trimPeriodConnector(w)
 	if m := familyBaby.FindStringSubmatch(w); m != nil {
 		age, _ := strconv.Atoi(m[1])
 		if m[2] == "meses" {

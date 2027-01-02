@@ -662,6 +662,17 @@ func (s *Service) Handle(ctx context.Context, in Input) (result Reply, failure e
 		return r, s.save(ctx, in, st)
 	}
 	normalizedGuest := utils.Normalize(guestMessage)
+	if !in.Audio && existingBooking.MatchString(normalizedGuest) && !noBooking.MatchString(normalizedGuest) {
+		reason := "Hóspede com reserva existente. Conferir a solicitação na conversa."
+		reply := "Vou chamar a equipe de reservas para verificar sua solicitação sobre a reserva que você já tem."
+		if petInquiry.MatchString(normalizedGuest) {
+			reason = "Reserva existente. Verificar a política de hospedagem com pet."
+			reply = "Vou chamar a equipe para confirmar se você pode levar seu pet na reserva que já fez."
+		}
+		r, err := s.escalate(ctx, in, st, reason+"\n"+handoffSummary(st))
+		r.Text = reply
+		return r, err
+	}
 	if !in.Audio && adjacentRequest.MatchString(normalizedGuest) {
 		r, err := s.escalate(ctx, in, st, "Verificar possibilidade de quartos próximos.\n"+handoffSummary(st))
 		r.Text = "A equipe precisa conferir se os quartos podem ficar próximos. Vou encaminhar seu pedido."
@@ -716,6 +727,11 @@ func (s *Service) Handle(ctx context.Context, in Input) (result Reply, failure e
 			}
 			return Reply{Handled: true, Text: answer}, s.save(ctx, in, st)
 		}
+	}
+	if !in.Audio && !human && petInquiry.MatchString(normalizedGuest) {
+		r, err := s.escalate(ctx, in, st, "Confirmar condições de hospedagem com pet.\n"+handoffSummary(st))
+		r.Text = "Vou chamar a equipe para confirmar as condições de hospedagem com pet."
+		return r, err
 	}
 	if !idle && !st.Paused && !in.Audio && !st.AwaitingProof && (st.QuoteActive || st.Plan != nil) {
 		currentPlan := st.Plan

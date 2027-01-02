@@ -28,7 +28,7 @@ func replayGuest(t *testing.T, fetch fetchRooms) func(string) commercial.Reply {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if err := svc.Configure(ctx, "hotel", commercial.Config{Mode: commercial.Public}); err != nil {
+	if err := svc.Configure(ctx, "hotel", commercial.Config{Mode: commercial.Public, FinalMessage1: "POLÍTICA DE CANCELAMENTO"}); err != nil {
 		t.Fatal(err)
 	}
 	i := 0
