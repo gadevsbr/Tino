@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.14
+    VERSION: 0.32.15
 
 jobs:
   release:
@@ -87,11 +87,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          O orçamento separa as famílias por quarto e mantém as idades e a preferência por Deluxe durante as correções. Datas coladas às palavras entrada e saída também são reconhecidas.
+          O Tino reconhece períodos como “dia 09 e 10 de janeiro”, pede confirmação quando há duas alternativas e mantém as idades e a divisão por suíte em mensagens separadas.
 
-          Para grupos acima da capacidade de um quarto, o Tino esclarece divergências na quantidade de adultos e pede autorização para consultar uma divisão. A disponibilidade conjunta precisa de confirmação.
+          O resumo registra preferências de vista e reforma para confirmação pela equipe. Pedidos de atendimento humano, acessibilidade e dúvidas sobre reservas existentes são encaminhados antes da cotação.
 
-          Pedidos de suíte mais simples ou sem varanda recebem uma resposta baseada nas opções consultadas. A equipe verifica andar e acessibilidade.
+          A versão inclui testes de regressão para os 88 casos prioritários e os novos exemplos de atendimento.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
