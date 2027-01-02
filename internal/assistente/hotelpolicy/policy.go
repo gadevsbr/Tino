@@ -17,7 +17,7 @@ const (
 	Breakfast    = "O orçamento de hospedagem inclui café da manhã, servido no restaurante das 7h às 10h."
 	Smoking      = "É proibido fumar dentro das suítes."
 	Consumption  = "Não é permitido consumir produtos externos nas áreas do hotel. O frigobar é exclusivo para os produtos do hotel."
-	Children     = "Por suíte, crianças de 0 a 2 anos têm cortesia, assim como uma criança de 3 a 7 anos. A partir da segunda criança, acima de 3 anos, há cobrança de cama extra. A quantidade permitida depende da categoria da suíte."
+	Children     = "Por suíte, contamos da menor idade para a maior. Crianças de 0 a 2 anos têm cortesia. A primeira também tem cortesia se tiver de 3 a 7 anos. Da segunda em diante, a partir de 3 anos, cobramos cama extra. O limite depende da categoria da suíte."
 	Cancellation = "Cancelamento ou alteração com 30 dias ou mais de antecedência da entrada não tem penalidade. Com menos de 30 dias ou em caso de não comparecimento (no-show), a multa é de 50% da estadia."
 	Shortening   = "Durante a hospedagem, se não houver mínimo de noites, a redução de diárias gera multa de 30% das diárias não utilizadas. Em períodos com mínimo de noites, como pacotes de Réveillon, Carnaval ou feriados prolongados, não há reembolso das diárias não utilizadas."
 	All          = Payment + "\n" + Hours + "\n" + Breakfast + "\n" + Smoking + "\n" + Consumption + "\n" + Children + "\n" + Cancellation + "\n" + Shortening
@@ -34,22 +34,13 @@ func Allocate(ages []int) Allocation {
 	var r Allocation
 	sorted := append([]int(nil), ages...)
 	sort.Ints(sorted)
-	used := false
+	// The youngest child occupies the first slot, including infants.
+	// Sort a copy so the ages sent to the booking engine stay unchanged.
 	for i, age := range sorted {
 		switch {
 		case age < 0 || age > 17:
 			r.Review = true
-		case age <= 2:
-			r.Free++
-		case age == 3 && i > 0:
-			r.Review = true
-		case age <= 7 && !used:
-			// A younger complimentary child plus a child over three can fit both
-			// the courtesy and extra-bed clauses. Do not choose a price rule.
-			if i > 0 {
-				r.Review = true
-			}
-			used = true
+		case age <= 2 || (i == 0 && age <= 7):
 			r.Free++
 		case i > 0:
 			r.Extra++
@@ -64,7 +55,7 @@ func Note(ages []int) string {
 	}
 	r := Allocate(ages)
 	if r.Review {
-		return "Cortesia e cama extra precisam de conferência pela equipe."
+		return "Confira as idades das crianças. Informe de 0 a 17 anos."
 	}
 	var parts []string
 	if r.Free == 1 {

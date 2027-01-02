@@ -245,7 +245,7 @@ func TestWhatsAppDatePair(t *testing.T) {
 }
 
 func TestTwoSuitePolicy(t *testing.T) {
-	for _, mode := range []string{"valid", "invalid", "offline", "ambiguous"} {
+	for _, mode := range []string{"valid", "invalid", "offline", "overcapacity"} {
 		t.Run(mode, func(t *testing.T) {
 			a, _ := testApp(t)
 			var ages []int
@@ -268,7 +268,7 @@ func TestTwoSuitePolicy(t *testing.T) {
 				return r
 			}
 			send("orçamento")
-			if mode == "ambiguous" {
+			if mode == "overcapacity" {
 				for _, v := range []string{"10/12/2099", "12/12/2099", "1", "2", "2", "2, 3"} {
 					send(v)
 				}
@@ -287,9 +287,65 @@ func TestTwoSuitePolicy(t *testing.T) {
 				if r.Handoff || fmt.Sprint(ages) != "[2 7]" || strings.Contains(fmt.Sprint(r), "INVENTED") || r.Active {
 					t.Fatal(ages, r)
 				}
-			} else if !r.Handoff || len(r.Categories) > 0 || (mode == "ambiguous" && len(ages) > 0) {
+			} else if !r.Handoff || len(r.Categories) > 0 || (mode == "overcapacity" && fmt.Sprint(ages) != "[2 3]") {
 				t.Fatal(ages, r)
 			}
 		})
+	}
+}
+
+func TestMixedAgesStartPackageOperator(t *testing.T) {
+	for _, ages := range [][]int{{2, 7}, {7, 2}, {2, 3}, {3, 2}, {3, 3}} {
+		a, _ := testApp(t)
+		in := time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
+		search, err := omnibees.NewSearch(in, in.AddDate(0, 0, 1), 2, ages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.quoteFetch = func(_ context.Context, s omnibees.Search) (string, error) {
+			if fmt.Sprint(s.Ages) != fmt.Sprint(ages) || s.Adults != 2 || s.Children != 2 {
+				t.Fatal(s)
+			}
+			return omnibees.FormatCategories(s, []omnibees.Category{{Name: "Suíte Deluxe com vista para o mar", TotalCents: 142124}}), nil
+		}
+		ctx := context.Background()
+		prompt, err := a.Handle(ctx, "operator", "1", search.URL.String())
+		if err != nil || !strings.Contains(prompt, "PACOTE START 2027") {
+			t.Fatal(prompt, err)
+		}
+		text, err := a.Handle(ctx, "operator", "2", "sim")
+		if err != nil || !strings.Contains(text, "Configuração: Triplo + 01 cortesia infantil\n\nSuítes disponíveis") || !strings.Contains(text, "R$ 1.421,24") || !strings.Contains(text, "PACOTE START 2027") {
+			t.Fatal(text, err)
+		}
+	}
+}
+
+func TestMixedAgesPublicSuite(t *testing.T) {
+	a, _ := testApp(t)
+	calls := 0
+	fetch := func(_ context.Context, s omnibees.Search) (omnibees.Result, error) {
+		calls++
+		if s.Adults != 2 || fmt.Sprint(s.Ages) != "[2 7]" {
+			t.Fatal(s)
+		}
+		return omnibees.Result{Categories: []omnibees.Category{{Key: "interna", SourceKey: "quadruplo", Name: "Suíte interna", TotalCents: 142124}}}, nil
+	}
+	send := func(v string) commercial.QuoteReply {
+		r, err := a.publicQuote(context.Background(), "a", "g", v, fetch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for _, v := range []string{"orçamento", "10/12/2099", "12/12/2099", "1", "2", "2"} {
+		send(v)
+	}
+	review := send("2, 7")
+	if calls != 0 || !strings.Contains(review.Text, "1 cortesia infantil e 1 cama extra cobrada") {
+		t.Fatal(review)
+	}
+	quote := send("sim")
+	if calls != 1 || quote.Handoff || !strings.Contains(fmt.Sprint(quote.Messages), "Triplo + 01 cortesia infantil") {
+		t.Fatal(quote)
 	}
 }

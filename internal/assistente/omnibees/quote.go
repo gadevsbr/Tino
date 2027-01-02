@@ -349,10 +349,8 @@ func FormatCategories(s Search, categories []Category) string {
 	} else if courtesy > 1 {
 		configuration += fmt.Sprintf(" + %02d cortesias infantis", courtesy)
 	}
-	if allocation.Review {
-		configuration = "Cortesias e camas extras sujeitas à conferência da equipe"
-	} else if allocation.Extra > 0 {
-		configuration += " (com cobrança de cama extra)"
+	if allocation.Review || len(s.Ages) != s.Children {
+		return "Confira as idades das crianças. Informe uma idade de 0 a 17 anos para cada criança."
 	}
 	lines := []string{}
 	for _, category := range categories {

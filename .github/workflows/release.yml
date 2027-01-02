@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 env:
-    VERSION: 0.32.11
+    VERSION: 0.32.12
 
 jobs:
   release:
@@ -87,9 +87,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = @"
-          O Tino reconhece mensagens automáticas enviadas pelas contas Comercial e Operação antes de iniciar um atendimento ou executar um comando. Isso interrompe a repetição de respostas entre as contas conectadas à mesma instalação.
+          O orçamento volta a mostrar a configuração da suíte. Para dois adultos com crianças de 2 e 7 anos ou de 2 e 3 anos, o Tino exibe Triplo + 01 cortesia infantil.
 
-          O operador pode enviar Cancelar orçamento para encerrar um orçamento preso na etapa de data. O Tino ignora respostas automáticas repetidas de data inválida e de cancelamento.
+          A regra vale por suíte, independentemente da ordem das idades. A consulta mantém as idades e a ocupação completas e preserva os preços retornados pela OmniBees.
 
           Assets: Tino.exe, tino-cli-windows-amd64.exe e Tino.exe.sha256 (verificação do auto-update).
           "@
